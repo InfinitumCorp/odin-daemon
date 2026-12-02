@@ -1,5 +1,6 @@
 import { currentGeoNote, peerFromRequest } from "../geo/hook.server.ts";
 import type { GeoNote } from "../geo/hook.ts";
+import { adminAddresses, createCidVerifier, isAdmin, type CidVerify } from "../auth/cid.server.ts";
 import {
   asRole,
   asScenario,
@@ -7,8 +8,27 @@ import {
   picture,
   resetExercise,
   stepExercise,
+  type Role,
 } from "./service.server.ts";
 import type { Command, Roe } from "./types.ts";
+
+/** Optional stubs so tests can supply a verifier and an env without touching process.env. */
+export interface DaemonHttpOptions {
+  env?: NodeJS.ProcessEnv;
+  verifyCid?: CidVerify;
+}
+
+async function roleFor(request: Request, declared: unknown, options?: DaemonHttpOptions): Promise<Role> {
+  const role = asRole(declared);
+  const header = request.headers.get("authorization") ?? "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() ?? "";
+  if (!token) return role;
+  const verify = options?.verifyCid ?? createCidVerifier();
+  const profile = await verify(token);
+  if (isAdmin(profile, adminAddresses(options?.env ?? process.env))) return "commander";
+  return role;
+}
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
@@ -37,7 +57,7 @@ function commandsOf(value: unknown): Command[] {
 }
 
 /** HTTP contract. The body never contains a world. The server is the picture. */
-export async function handleDaemonRequest(request: Request, splat: string): Promise<Response> {
+export async function handleDaemonRequest(request: Request, splat: string, options?: DaemonHttpOptions): Promise<Response> {
   const path = splat.replace(/^\/+|\/+$/g, "");
   const url = new URL(request.url);
   let geo: GeoNote | null = null;
@@ -52,7 +72,7 @@ export async function handleDaemonRequest(request: Request, splat: string): Prom
       return send({ ...(await health()) });
     }
     if (request.method === "GET" && path === "picture") {
-      const role = asRole(url.searchParams.get("role"));
+      const role = await roleFor(request, url.searchParams.get("role"), options);
       const exercise = asScenario(url.searchParams.get("exercise"));
       const world = await picture(exercise);
       return send({ ok: true, role, exercise, world });
@@ -66,7 +86,7 @@ export async function handleDaemonRequest(request: Request, splat: string): Prom
       steps?: unknown;
       commands?: unknown;
     };
-    const role = asRole(body.role);
+    const role = await roleFor(request, body.role, options);
     if (path === "step") {
       const exercise = asScenario(body.exercise);
       const steps = Number.isFinite(body.steps) ? Math.floor(body.steps as number) : 1;
