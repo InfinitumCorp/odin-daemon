@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ignoredReason } from "./service.server.ts";
 import { makeScenario } from "./scenario.ts";
-import { runSteps } from "./step.ts";
+import { runSteps, stepWorld } from "./step.ts";
 import type { Command, ScenarioId, World } from "./types.ts";
 
 /**
@@ -84,4 +84,25 @@ test("a command the engine would ignore changes nothing, so leaving it out of th
   const with_ = runSteps(makeScenario("hearth", 1), 3, [ghost]);
   const without = runSteps(makeScenario("hearth", 1), 3, []);
   assert.deepEqual(with_, without);
+});
+
+test("CONJURE forecasts are advisory: blanking them before every tick changes no outcome", () => {
+  for (const id of SCENARIOS) {
+    for (const seed of SEEDS) {
+      let live = makeScenario(id, seed);
+      let blanked = makeScenario(id, seed);
+      for (let b = 0; b < 40; b++) {
+        const steps = 1 + (b % 12);
+        const offered = commandsFor(live, b);
+        const accepted = offered.filter((c) => ignoredReason(live, c) === null);
+        live = runSteps(live, steps, accepted);
+        for (let i = 0; i < steps; i++) {
+          // Nothing the engine does may read a forecast: emptying them before each tick must not move the picture.
+          blanked.forecasts = [];
+          blanked = stepWorld(blanked, i === 0 ? accepted : []);
+        }
+        assert.deepEqual(blanked, live, `${id} seed ${seed} batch ${b}`);
+      }
+    }
+  }
 });
