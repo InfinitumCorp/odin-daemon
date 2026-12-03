@@ -240,6 +240,65 @@ test("a command the database refuses returns 503 and the picture does not change
   assert.deepEqual(await picture("hearth"), before);
 });
 
+test("an audit write the database refuses returns 503 and applies nothing", async () => {
+  const { setAuditWriterForTest, resetAuditMemory } = await import("./audit.server.ts");
+  resetAuditMemory();
+  await resetExercise("hearth", 83, { role: "commander", subject: "setup" });
+  const before = await picture("hearth");
+  const token = await tokenFor("cid_cmd_http");
+  setAuditWriterForTest(async () => {
+    throw new Error("audit database unavailable");
+  });
+  try {
+    const response = await handleDaemonRequest(
+      post("step", { exercise: "hearth", steps: 1, commands: ROE_TIGHT }, token),
+      "step",
+      auth,
+    );
+    assert.equal(response.status, 503);
+    const body = (await response.json()) as { error: string };
+    assert.match(body.error, /not saved/);
+  } finally {
+    setAuditWriterForTest(null);
+  }
+  assert.deepEqual(await picture("hearth"), before);
+});
+
+test("a request refused part-way cancels its accepted entries and changes nothing", async () => {
+  const { setAuditWriterForTest, resetAuditMemory, auditTrail } = await import("./audit.server.ts");
+  resetAuditMemory();
+  await resetExercise("harbor", 84, { role: "commander", subject: "setup" });
+  const before = await picture("harbor");
+  const token = await tokenFor("cid_cmd_http");
+  let writes = 0;
+  setAuditWriterForTest(async () => {
+    writes += 1;
+    // Second write fails; the cancelling write that follows succeeds.
+    if (writes === 2) throw new Error("audit database unavailable");
+  });
+  try {
+    const response = await handleDaemonRequest(
+      post(
+        "step",
+        { exercise: "harbor", steps: 1, commands: [...ROE_TIGHT, { type: "roe", roe: "HOLD" }] },
+        token,
+      ),
+      "step",
+      auth,
+    );
+    assert.equal(response.status, 503);
+  } finally {
+    setAuditWriterForTest(null);
+  }
+  assert.deepEqual(await picture("harbor"), before);
+  const trail = await auditTrail("harbor", { role: "commander", subject: "cid_cmd_http" });
+  const accepted = trail.find((e) => e.outcome === "accepted" && e.action === "roe");
+  const cancel = trail.find((e) => e.outcome === "denied" && e.detail.includes("cancels accepted"));
+  assert.ok(accepted, "the first command was recorded as accepted");
+  assert.ok(cancel, "and then cancelled on the trail");
+  assert.match(cancel.detail, new RegExp(`cancels accepted seq ${accepted.seq}`));
+});
+
 test("the audit route reports a windowed trail as verified and truncated", async () => {
   const { resetAuditMemory } = await import("./audit.server.ts");
   resetAuditMemory();

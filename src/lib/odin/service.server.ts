@@ -1,4 +1,5 @@
 import { recordAudit } from "./audit.server.ts";
+import type { AuditEntry, AuditInput } from "./audit.ts";
 import { airframe } from "./models/index.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps } from "./step.ts";
@@ -53,6 +54,33 @@ export interface Actor {
 /** Ticks between periodic saves of an uncommanded clock. */
 const PERIODIC_SAVE_TICKS = 5;
 
+/**
+ * An audit write the database refuses means the action cannot be recorded, and
+ * an unrecorded action is not applied (fail closed). The caller gets the same
+ * 503 as a refused save: the picture did not change, so it can retry.
+ */
+async function audited(input: AuditInput): Promise<AuditEntry> {
+  try {
+    return await recordAudit(input);
+  } catch (err) {
+    console.error("[daemon] audit write refused", err);
+    throw new Error(NOT_SAVED_MESSAGE);
+  }
+}
+
+/**
+ * Records that a change was refused or cancelled. A refusal must reach the
+ * caller even when the database is the thing refusing, so a failure here is
+ * logged and does not replace the refusal.
+ */
+async function bestEffortAudit(input: AuditInput): Promise<void> {
+  try {
+    await recordAudit(input);
+  } catch (err) {
+    console.error("[daemon] refusal audit write failed", err);
+  }
+}
+
 const DENIED = "Commander clearance required. The picture was not changed.";
 
 /** Thrown when a configured database refuses a save. The HTTP layer maps it to 503. */
@@ -69,7 +97,7 @@ async function assertClearance(
 ): Promise<void> {
   if (actor.role === "commander") return;
   if (commands.some(gated)) {
-    await recordAudit({
+    await audited({
       exercise: id,
       subject: actor.subject,
       role: actor.role,
@@ -121,41 +149,60 @@ async function auditCommands(
 ): Promise<Array<{ command: Command; seq: number }>> {
   const tick = world.tick;
   const written: Array<{ command: Command; seq: number }> = [];
-  for (const command of commands) {
-    if (!gated(command)) continue;
-    const ignored = ignoredReason(world, command);
-    if (ignored) {
-      await recordAudit({
+  try {
+    for (const command of commands) {
+      if (!gated(command)) continue;
+      const ignored = ignoredReason(world, command);
+      if (ignored) {
+        await audited({
+          exercise: id,
+          subject: actor.subject,
+          role: actor.role,
+          action: command.type,
+          outcome: "denied",
+          tick,
+          detail: `ignored: ${ignored}`,
+          at: new Date().toISOString(),
+        });
+        continue;
+      }
+      const target =
+        command.type === "approve" || command.type === "deny"
+          ? command.engagementId
+          : command.type === "launch"
+            ? command.assetId
+            : command.type === "adopt"
+              ? command.coaId
+              : command.roe;
+      const entry = await audited({
+        exercise: id,
+        subject: actor.subject,
+        role: actor.role,
+        action: command.type,
+        outcome: "accepted",
+        tick,
+        detail: String(target),
+        at: new Date().toISOString(),
+      });
+      written.push({ command, seq: entry.seq });
+    }
+  } catch (err) {
+    // Commands already recorded as accepted were never applied. Cancel each one
+    // on the trail, then refuse the whole request.
+    console.error("[daemon] command audit refused", err);
+    for (const { command, seq } of written) {
+      await bestEffortAudit({
         exercise: id,
         subject: actor.subject,
         role: actor.role,
         action: command.type,
         outcome: "denied",
         tick,
-        detail: `ignored: ${ignored}`,
+        detail: `not applied; cancels accepted seq ${seq}`,
         at: new Date().toISOString(),
       });
-      continue;
     }
-    const target =
-      command.type === "approve" || command.type === "deny"
-        ? command.engagementId
-        : command.type === "launch"
-          ? command.assetId
-          : command.type === "adopt"
-            ? command.coaId
-            : command.roe;
-    const entry = await recordAudit({
-      exercise: id,
-      subject: actor.subject,
-      role: actor.role,
-      action: command.type,
-      outcome: "accepted",
-      tick,
-      detail: String(target),
-      at: new Date().toISOString(),
-    });
-    written.push({ command, seq: entry.seq });
+    throw new Error(NOT_SAVED_MESSAGE);
   }
   return written;
 }
@@ -265,7 +312,7 @@ async function saveCommanded(
   } catch (err) {
     console.error("[daemon] command write failed", err);
     for (const { command, seq } of written) {
-      await recordAudit({
+      await bestEffortAudit({
         exercise: id,
         subject: actor.subject,
         role: actor.role,
@@ -342,7 +389,7 @@ export async function resetExercise(
   const world = makeScenario(scenario, seed);
   const slot = await slotFor(scenario);
   if (actor.role !== "commander") {
-    await recordAudit({
+    await audited({
       exercise: scenario,
       subject: actor.subject,
       role: actor.role,
@@ -354,7 +401,7 @@ export async function resetExercise(
     });
     throw new Error(DENIED);
   }
-  const accepted = await recordAudit({
+  const accepted = await audited({
     exercise: scenario,
     subject: actor.subject,
     role: actor.role,
@@ -370,7 +417,7 @@ export async function resetExercise(
       await writeDbStrict(scenario, world);
     } catch (err) {
       console.error("[daemon] reset write failed", err);
-      await recordAudit({
+      await bestEffortAudit({
         exercise: scenario,
         subject: actor.subject,
         role: actor.role,

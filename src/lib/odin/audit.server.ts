@@ -52,7 +52,16 @@ async function loadHead(exercise: ScenarioId): Promise<ChainHead> {
   return s.heads.get(exercise) ?? { seq: 0, hash: GENESIS };
 }
 
+type AuditWriter = (entry: AuditEntry) => Promise<void>;
+let auditWriterForTest: AuditWriter | null = null;
+
+/** Test seam: replaces the database insert, so a refused audit write can be simulated. */
+export function setAuditWriterForTest(writer: AuditWriter | null): void {
+  auditWriterForTest = writer;
+}
+
 async function persist(entry: AuditEntry): Promise<void> {
+  if (auditWriterForTest) return auditWriterForTest(entry);
   const { getSql } = await import("../db.ts");
   const sql = await getSql();
   await sql.query(
@@ -95,7 +104,7 @@ async function appendOnce(input: AuditInput): Promise<AuditEntry> {
   const head = await loadHead(input.exercise);
   const base = { ...input, seq: head.seq + 1, prev: head.hash };
   const entry: AuditEntry = { ...base, hash: await hashEntry(base) };
-  if (canPersist()) await persist(entry);
+  if (auditWriterForTest || canPersist()) await persist(entry);
   s.heads.set(input.exercise, { seq: entry.seq, hash: entry.hash });
   const list = s.memory.get(input.exercise) ?? [];
   list.push(entry);
