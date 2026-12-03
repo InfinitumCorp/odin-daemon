@@ -406,17 +406,21 @@ export async function resetExercise(
     });
     throw new Error(DENIED);
   }
-  const accepted = await audited({
-    exercise: scenario,
-    subject: actor.subject,
-    role: actor.role,
-    action: "reset",
-    outcome: "accepted",
-    tick: slot.world.tick,
-    detail: `seed ${seed}`,
-    at: new Date().toISOString(),
-  });
   return enqueue(slot, async () => {
+    // The accepted entry is written inside the slot queue, so the trail shows a
+    // reset in the order the picture applies it. Written before the queue, a
+    // step that was already running could be applied before the reset yet be
+    // recorded after it.
+    const accepted = await audited({
+      exercise: scenario,
+      subject: actor.subject,
+      role: actor.role,
+      action: "reset",
+      outcome: "accepted",
+      tick: slot.world.tick,
+      detail: `seed ${seed}`,
+      at: new Date().toISOString(),
+    });
     // Save first: a refused write leaves the picture as it was and is audited, like a command.
     try {
       await writeDbStrict(scenario, world);

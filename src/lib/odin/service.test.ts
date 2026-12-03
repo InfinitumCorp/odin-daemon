@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { resetAuditMemory, auditTrail } from "./audit.server.ts";
 import { AUDIT_MEMORY_LIMIT, verifyAuditChain } from "./audit.ts";
-import { picture, resetExercise, stepExercise, type Actor } from "./service.server.ts";
+import {
+  picture,
+  resetExercise,
+  setWorldWriterForTest,
+  stepExercise,
+  type Actor,
+} from "./service.server.ts";
 
 const COMMANDER: Actor = { role: "commander", subject: "test-commander" };
 const OBSERVER: Actor = { role: "observer", subject: null };
@@ -190,5 +196,27 @@ test("a command the engine would ignore is audited as denied with its reason, no
   assert.equal(launch?.outcome, "denied");
   assert.equal(launch?.detail, "ignored: no such asset");
   assert.equal(roe?.outcome, "accepted");
+  assert.equal(await verifyAuditChain(trail), true);
+});
+
+test("the trail records a reset in the order the picture applies it", async () => {
+  resetAuditMemory();
+  await resetExercise("hearth", 31, COMMANDER);
+  // A slow first save holds the queue, so the HOLD step waits behind it and the
+  // reset arrives while that step is still pending. The picture applies the
+  // steps, then the reset; the trail must say the same.
+  setWorldWriterForTest(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  try {
+    const first = stepExercise("hearth", COMMANDER, 1, [{ type: "roe", roe: "TIGHT" }]);
+    const second = stepExercise("hearth", COMMANDER, 1, [{ type: "roe", roe: "HOLD" }]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const reset = resetExercise("hearth", 32, COMMANDER);
+    await Promise.all([first, second, reset]);
+  } finally {
+    setWorldWriterForTest(null);
+  }
+  const trail = await auditTrail("hearth", COMMANDER);
+  const actions = trail.filter((e) => e.action === "roe" || e.action === "reset").map((e) => e.action);
+  assert.deepEqual(actions.slice(-3), ["roe", "roe", "reset"]);
   assert.equal(await verifyAuditChain(trail), true);
 });
