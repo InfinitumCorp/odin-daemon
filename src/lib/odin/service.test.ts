@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { resetAuditMemory, auditTrail } from "./audit.server.ts";
-import { verifyAuditChain } from "./audit.ts";
+import { AUDIT_MEMORY_LIMIT, verifyAuditChain } from "./audit.ts";
 import { picture, resetExercise, stepExercise, type Actor } from "./service.server.ts";
 
 const COMMANDER: Actor = { role: "commander", subject: "test-commander" };
@@ -35,7 +35,10 @@ test("an analyst cannot change ROE or launch", async () => {
     { type: "launch", assetId: "x" } as const,
     { type: "adopt", coaId: "shadow" } as const,
   ]) {
-    await assert.rejects(() => stepExercise("hearth", ANALYST, 1, [command]), /Commander clearance/);
+    await assert.rejects(
+      () => stepExercise("hearth", ANALYST, 1, [command]),
+      /Commander clearance/,
+    );
   }
 });
 
@@ -48,7 +51,9 @@ test("a refused gated command leaves an audit entry and changes nothing", async 
   await resetExercise("gallery", 12, COMMANDER);
   const before = await picture("gallery");
   await assert.rejects(() =>
-    stepExercise("gallery", { role: "observer", subject: null }, 1, [{ type: "roe", roe: "TIGHT" }]),
+    stepExercise("gallery", { role: "observer", subject: null }, 1, [
+      { type: "roe", roe: "TIGHT" },
+    ]),
   );
   const after = await picture("gallery");
   assert.equal(after.tick, before.tick);
@@ -109,6 +114,43 @@ test("a command the database refuses changes nothing and is audited as not persi
   const trail = await auditTrail("harbor", COMMANDER);
   const last = trail.at(-1);
   assert.equal(last?.outcome, "denied");
-  assert.equal(last?.detail, "not persisted");
+  assert.match(last?.detail ?? "", /^not persisted; cancels accepted seq \d+$/);
+  assert.equal(await verifyAuditChain(trail), true);
+});
+
+test("a trail longer than the returned window still verifies, and a tampered row in it does not", async () => {
+  resetAuditMemory();
+  await resetExercise("gallery", 31, COMMANDER);
+  for (let i = 0; i < AUDIT_MEMORY_LIMIT + 50; i += 1) {
+    await stepExercise("gallery", COMMANDER, 1, [{ type: "roe", roe: i % 2 ? "HOLD" : "TIGHT" }]);
+  }
+  const trail = await auditTrail("gallery", COMMANDER);
+  assert.equal(trail.length, AUDIT_MEMORY_LIMIT);
+  assert.ok(trail[0].seq > 1, "the window does not start at the genesis entry");
+  assert.equal(await verifyAuditChain(trail), true);
+  const forged = trail.map((e) => ({ ...e }));
+  forged[5].detail = "changed";
+  assert.equal(await verifyAuditChain(forged), false);
+});
+
+test("a reset the database refuses leaves the picture as it was and is audited", async () => {
+  const { setWorldWriterForTest } = await import("./service.server.ts");
+  resetAuditMemory();
+  const before = await resetExercise("harbor", 60, COMMANDER);
+  setWorldWriterForTest(async () => {
+    throw new Error("database unavailable");
+  });
+  try {
+    await assert.rejects(() => resetExercise("harbor", 61, COMMANDER), /not saved/);
+  } finally {
+    setWorldWriterForTest(null);
+  }
+  assert.deepEqual(await picture("harbor"), before);
+  const trail = await auditTrail("harbor", COMMANDER);
+  const accepted = trail.filter((e) => e.action === "reset" && e.outcome === "accepted").at(-1);
+  const denied = trail.at(-1);
+  assert.equal(denied?.action, "reset");
+  assert.equal(denied?.outcome, "denied");
+  assert.equal(denied?.detail, `seed 61; not persisted; cancels accepted seq ${accepted?.seq}`);
   assert.equal(await verifyAuditChain(trail), true);
 });

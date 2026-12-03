@@ -39,26 +39,31 @@ function commandsOf(value: unknown): Command[] {
   return out;
 }
 
+type BodyResult = { body: Record<string, unknown> } | { status: 400 | 413 };
+
 /**
  * Read at most MAX_BODY_BYTES. A declared length over the cap is refused
  * before any byte is read. An undeclared or chunked body is read as a stream
  * and cut off the moment it passes the cap, so memory stays bounded.
+ * An empty body is an empty object. Anything else that is not a JSON object is
+ * refused with 400, so a garbled command never reads as "step, no commands".
  */
-async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+async function readBody(request: Request): Promise<BodyResult> {
   const declared = Number(request.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) return null;
+  if (declared > MAX_BODY_BYTES) return { status: 413 };
   const bytes = await readCapped(request.body, MAX_BODY_BYTES);
-  if (bytes === null) return null;
+  if (bytes === null) return { status: 413 };
   const text = new TextDecoder().decode(bytes);
-  if (!text.trim()) return {};
+  if (!text.trim()) return { body: {} };
   try {
     const parsed = JSON.parse(text) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { body: parsed as Record<string, unknown> };
+    }
   } catch {
-    return {};
+    // fall through to the refusal below
   }
+  return { status: 400 };
 }
 
 /** Concatenate a body stream up to `limit` bytes; null once it would exceed the limit. */
@@ -131,12 +136,27 @@ export async function handleDaemonRequest(
       const exercise = asScenario(url.searchParams.get("exercise"));
       const entries = await auditTrail(exercise, actor);
       const chainVerified = await verifyAuditChain(entries);
-      return send({ ok: true, role: actor.role, signedIn, exercise, chainVerified, entries });
+      // The trail is the newest window. `truncated` means older entries exist and were not returned.
+      const truncated = (entries[0]?.seq ?? 1) > 1;
+      return send({
+        ok: true,
+        role: actor.role,
+        signedIn,
+        exercise,
+        chainVerified,
+        truncated,
+        entries,
+      });
     }
     if (request.method !== "POST") return send({ ok: false, error: "Not found." }, 404);
 
-    const body = await readBody(request);
-    if (body === null) return send({ ok: false, error: "Request body too large." }, 413);
+    const read = await readBody(request);
+    if (!("body" in read)) {
+      return read.status === 413
+        ? send({ ok: false, error: "Request body too large." }, 413)
+        : send({ ok: false, error: "Request body must be a JSON object." }, 400);
+    }
+    const body = read.body;
 
     if (path === "step") {
       const exercise = asScenario(body.exercise);

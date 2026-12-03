@@ -69,13 +69,14 @@ async function assertClearance(
   }
 }
 
-/** One audit entry per gated command, written before the engine sees it. */
+/** One audit entry per gated command, written before the engine sees it. Returns each entry's seq. */
 async function auditCommands(
   id: ScenarioId,
   actor: Actor,
   tick: number,
   commands: Command[],
-): Promise<void> {
+): Promise<Array<{ command: Command; seq: number }>> {
+  const written: Array<{ command: Command; seq: number }> = [];
   for (const command of commands) {
     if (!gated(command)) continue;
     const target =
@@ -86,7 +87,7 @@ async function auditCommands(
           : command.type === "adopt"
             ? command.coaId
             : command.roe;
-    await recordAudit({
+    const entry = await recordAudit({
       exercise: id,
       subject: actor.subject,
       role: actor.role,
@@ -96,7 +97,9 @@ async function auditCommands(
       detail: String(target),
       at: new Date().toISOString(),
     });
+    written.push({ command, seq: entry.seq });
   }
+  return written;
 }
 
 function canPersist(): boolean {
@@ -163,23 +166,24 @@ async function writeDb(id: string, world: World): Promise<void> {
 const NOT_SAVED = "The command was not saved. The picture was not changed.";
 
 /**
- * Persist a world that carries commands. If the database refuses, the change
- * is dropped and every gated command gets a "denied / not persisted" entry, so
- * the trail never claims an accepted action that did not take effect.
+ * Persist a world that carries commands. The accepted entry for each gated
+ * command is already in the chain (audit comes before the engine), so when the
+ * database refuses, the change is dropped and each command gets a follow-up
+ * "denied" entry that names the accepted entry it cancels. Read together, the
+ * pair never leaves an action that looks applied but was not saved.
  */
 async function saveCommanded(
   id: ScenarioId,
   actor: Actor,
   tick: number,
-  commands: Command[],
+  written: Array<{ command: Command; seq: number }>,
   next: World,
 ): Promise<void> {
   try {
     await writeDbStrict(id, next);
   } catch (err) {
     console.error("[daemon] command write failed", err);
-    for (const command of commands) {
-      if (!gated(command)) continue;
+    for (const { command, seq } of written) {
       await recordAudit({
         exercise: id,
         subject: actor.subject,
@@ -187,7 +191,7 @@ async function saveCommanded(
         action: command.type,
         outcome: "denied",
         tick,
-        detail: "not persisted",
+        detail: `not persisted; cancels accepted seq ${seq}`,
         at: new Date().toISOString(),
       });
     }
@@ -220,16 +224,21 @@ export async function picture(id: string): Promise<World> {
   return enqueue(slot, async () => structuredClone(slot.world));
 }
 
-export async function stepExercise(id: string, actor: Actor, steps: number, commands: Command[]): Promise<World> {
+export async function stepExercise(
+  id: string,
+  actor: Actor,
+  steps: number,
+  commands: Command[],
+): Promise<World> {
   const scenario = asScenario(id);
   const slot = await slotFor(id);
   await assertClearance(scenario, actor, slot.world.tick, commands);
   const n = Math.max(1, Math.min(12, Math.floor(steps)));
   return enqueue(slot, async () => {
-    await auditCommands(scenario, actor, slot.world.tick, commands);
+    const written = await auditCommands(scenario, actor, slot.world.tick, commands);
     const next = runSteps(slot.world, n, commands);
     if (commands.length > 0) {
-      await saveCommanded(scenario, actor, slot.world.tick, commands, next);
+      await saveCommanded(scenario, actor, slot.world.tick, written, next);
     } else if (next.tick % 5 === 0) {
       await writeDb(id, next);
     }
@@ -238,10 +247,13 @@ export async function stepExercise(id: string, actor: Actor, steps: number, comm
   });
 }
 
-export async function resetExercise(scenario: ScenarioId, seed: number, actor: Actor): Promise<World> {
+export async function resetExercise(
+  scenario: ScenarioId,
+  seed: number,
+  actor: Actor,
+): Promise<World> {
   const world = makeScenario(scenario, seed);
-  const slot = slots().get(scenario) ?? { world, chain: Promise.resolve() };
-  slots().set(scenario, slot);
+  const slot = await slotFor(scenario);
   if (actor.role !== "commander") {
     await recordAudit({
       exercise: scenario,
@@ -255,7 +267,7 @@ export async function resetExercise(scenario: ScenarioId, seed: number, actor: A
     });
     throw new Error(DENIED);
   }
-  await recordAudit({
+  const accepted = await recordAudit({
     exercise: scenario,
     subject: actor.subject,
     role: actor.role,
@@ -266,8 +278,24 @@ export async function resetExercise(scenario: ScenarioId, seed: number, actor: A
     at: new Date().toISOString(),
   });
   return enqueue(slot, async () => {
+    // Save first: a refused write leaves the picture as it was and is audited, like a command.
+    try {
+      await writeDbStrict(scenario, world);
+    } catch (err) {
+      console.error("[daemon] reset write failed", err);
+      await recordAudit({
+        exercise: scenario,
+        subject: actor.subject,
+        role: actor.role,
+        action: "reset",
+        outcome: "denied",
+        tick: slot.world.tick,
+        detail: `seed ${seed}; not persisted; cancels accepted seq ${accepted.seq}`,
+        at: new Date().toISOString(),
+      });
+      throw new Error(NOT_SAVED);
+    }
     slot.world = world;
-    await writeDb(scenario, world);
     return structuredClone(world);
   });
 }

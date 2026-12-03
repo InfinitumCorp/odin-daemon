@@ -51,10 +51,18 @@ export async function hashEntry(entry: Omit<AuditEntry, "hash">): Promise<string
   return sha256Hex(canonical(entry));
 }
 
-/** Re-derive every hash and check each `prev` link, for one exercise's entries in order. */
+/**
+ * Re-derive every hash and check each `prev` link, for one exercise's entries in order.
+ *
+ * A trail is returned as a window of the newest AUDIT_MEMORY_LIMIT entries. When the
+ * window starts after seq 1, its first `prev` is the only link to the older part, which
+ * is not returned, so it is taken as the anchor. A window that starts at seq 1 must
+ * anchor at GENESIS.
+ */
 export async function verifyAuditChain(entries: AuditEntry[]): Promise<boolean> {
-  let prev = GENESIS;
-  let seq = entries[0]?.seq ?? 1;
+  const first = entries[0];
+  let prev = first && first.seq !== 1 ? first.prev : GENESIS;
+  let seq = first?.seq ?? 1;
   for (const entry of entries) {
     if (entry.prev !== prev || entry.seq !== seq) return false;
     const { hash, ...rest } = entry;

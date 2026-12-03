@@ -75,7 +75,11 @@ test("a verified commander token can issue gated commands", async () => {
     auth,
   );
   assert.equal(response.status, 200);
-  const body = (await response.json()) as { role: string; signedIn: boolean; world: { roe: string } };
+  const body = (await response.json()) as {
+    role: string;
+    signedIn: boolean;
+    world: { roe: string };
+  };
   assert.equal(body.role, "commander");
   assert.equal(body.signedIn, true);
   assert.equal(body.world.roe, "TIGHT");
@@ -122,7 +126,10 @@ test("a body over the cap is refused even without a declared length", async () =
       controller.close();
     },
   });
-  assert.equal(new TextDecoder().decode((await readCapped(small, 16 * 1024)) ?? new Uint8Array()), "{}");
+  assert.equal(
+    new TextDecoder().decode((await readCapped(small, 16 * 1024)) ?? new Uint8Array()),
+    "{}",
+  );
 });
 
 test("an oversized chunked command body is refused with 413 and changes nothing", async () => {
@@ -175,4 +182,36 @@ test("GET /audit is commander-only and reports whether the chain verifies", asyn
   };
   assert.equal(body.chainVerified, true);
   assert.ok(body.entries.some((e) => e.action === "roe" && e.subject === "cid_cmd_http"));
+});
+
+test("a body that is not a JSON object is refused with 400 and advances nothing", async () => {
+  await resetExercise("gallery", 71, { role: "commander", subject: "setup" });
+  const before = await picture("gallery");
+  for (const text of ["{not json", "[1,2]", "null", '"step"']) {
+    const response = await handleDaemonRequest(
+      new Request("https://odin.test/api/odin/step", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: text,
+      }),
+      "step",
+      auth,
+    );
+    assert.equal(response.status, 400, text);
+  }
+  const after = await picture("gallery");
+  assert.equal(after.tick, before.tick);
+});
+
+test("an empty body is an empty object, so a step with no commands still advances the default exercise", async () => {
+  await resetExercise("hearth", 72, { role: "commander", subject: "setup" });
+  const before = await picture("hearth");
+  const response = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/step", { method: "POST" }),
+    "step",
+    auth,
+  );
+  assert.equal(response.status, 200);
+  const after = await picture("hearth");
+  assert.equal(after.tick, before.tick + 1);
 });
