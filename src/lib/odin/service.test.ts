@@ -220,3 +220,20 @@ test("the trail records a reset in the order the picture applies it", async () =
   assert.deepEqual(actions.slice(-3), ["roe", "roe", "reset"]);
   assert.equal(await verifyAuditChain(trail), true);
 });
+
+test("each gated command in a refused batch leaves its own denied entry", async () => {
+  resetAuditMemory();
+  await resetExercise("gallery", 33, COMMANDER);
+  await assert.rejects(
+    () =>
+      stepExercise("gallery", OBSERVER, 1, [
+        { type: "approve", engagementId: "e1" },
+        { type: "deny", engagementId: "e2" },
+        { type: "roe", roe: "TIGHT" },
+      ]),
+    /Commander clearance/,
+  );
+  const trail = await auditTrail("gallery", COMMANDER);
+  const denied = trail.filter((e) => e.outcome === "denied").map((e) => e.action);
+  assert.deepEqual(denied, ["approve", "deny", "roe"]);
+});

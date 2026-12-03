@@ -96,19 +96,21 @@ async function assertClearance(
   commands: Command[],
 ): Promise<void> {
   if (actor.role === "commander") return;
-  if (commands.some(gated)) {
+  // One refused entry per gated command, so a batch of three approvals leaves three
+  // entries, not one. Each refused attempt is a separate act the trail must show.
+  for (const command of commands.filter(gated)) {
     await audited({
       exercise: id,
       subject: actor.subject,
       role: actor.role,
-      action: commands.find(gated)?.type ?? "command",
+      action: command.type,
       outcome: "denied",
       tick,
       detail: "gated command refused for role",
       at: new Date().toISOString(),
     });
-    throw new Error(DENIED);
   }
+  if (commands.some(gated)) throw new Error(DENIED);
 }
 
 /**
