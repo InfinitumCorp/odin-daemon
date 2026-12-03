@@ -17,6 +17,10 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 
 - **Audit appends are serialized per exercise.** Concurrent gated commands in one isolate used to claim the same `seq` and fork the chain (reproduced by `audit.test.ts`). Appends now queue, and a `(exercise, seq)` collision with another isolate re-reads the head and retries up to three times, then fails closed. `GET /api/odin/audit` reports `chainVerified`.
 
+- **Refused saves fail closed.** A gated command whose world save is refused is dropped, gets a `denied / not persisted` audit entry per command, and the request fails. The trail never shows an accepted action that did not persist.
+- **Request bodies are capped while streaming** (16 KiB, chunked included). `GET /api/odin/audit` is tested over HTTP.
+- **CI workflow** (`.github/workflows/ci.yml`) runs typecheck, lint, test and build on every push and PR. Auto deploy waits on it. Open as PR #9 for review; not merged.
+
 ## Open, needs a person
 
 - **Cumulus ID issuer and key set checked live (3 Dec 2026).** The realm is `https://id.cumuluscloud.app/realms/cumulus` and its keys sit at `/protocol/openid-connect/certs` (one ES256 key). The defaults now point there; the old bare host would have refused every real token. Still open: `ODIN_AUDIENCE` must match the audience the realm puts in odin-daemon's tokens, which needs a Cumulus ID client setting from a person.
