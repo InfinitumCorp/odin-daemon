@@ -132,10 +132,27 @@ export function draftAzrail(
   }
 }
 
+/** Ticks an approval stays live. Past this, the approval lapses and must be given again. */
+export const APPROVAL_TTL_TICKS = 90;
+
 export function resolveAzrail(
   w: World,
   note: (level: SimEvent["level"], text: string) => void,
 ): void {
+  // An approval that has waited too long lapses, even under HOLD, so the
+  // track can be drafted again and a person must approve it again.
+  for (const engagement of w.engagements) {
+    if (engagement.state !== "approved") continue;
+    const since = engagement.approvedTick ?? w.tick;
+    if (w.tick - since >= APPROVAL_TTL_TICKS) {
+      engagement.state = "aborted";
+      const shooter = w.assets.find((a) => a.id === engagement.shooterId);
+      if (shooter?.task?.kind === "intercept" && shooter.task.targetId === engagement.trackId) {
+        shooter.task = { kind: "loiter", waypoint: { ...shooter.pos } };
+      }
+      note("warn", `${engagement.id} approval lapsed after ${APPROVAL_TTL_TICKS}s unresolved. Re-approval needed.`);
+    }
+  }
   if (w.roe === "HOLD") return;
   for (const engagement of w.engagements) {
     if (engagement.state !== "approved") continue;

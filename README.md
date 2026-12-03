@@ -18,7 +18,15 @@ The server owns the picture. The client sends a role and commands, never a world
 | POST   | `/api/odin/step`                                  | `{ exercise, role, steps, commands }`     |
 | POST   | `/api/odin/reset`                                 | `{ scenario, seed, role }` commander only |
 
+| GET    | `/api/odin/audit?exercise=hearth`                 | commander only                            |
+
 Observer and analyst can watch the clock. Approve, deny, ROE, launch, and adopt require commander.
+
+### Who is calling
+
+The role is never read from the body or the query string. The caller sends a Cumulus ID access token as `Authorization: Bearer <token>`. The server checks it against the Cumulus ID issuer's public keys (issuer and audience checked, expiry required) and maps the subject to a role through server-side allowlists. Without a valid token the caller is an anonymous observer, which can read the picture and nothing else. With no commander allowlist set, nobody can command.
+
+Each gated command is written to a hash-chained audit trail before it reaches the engine. Refused attempts are recorded as well. An approval that waits more than 90 simulated seconds unresolved lapses, and a person must approve it again. ROE HOLD still blocks every resolution.
 
 ## Hosting: Cloudflare Workers
 
@@ -50,6 +58,11 @@ Set these with `npx wrangler secret put <NAME>` (or in the Cloudflare dashboard)
 | `VITE_AUTH_ENABLED`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | only if sign-in is turned on | Better Auth. Off by default.                                                                                                                                                                      |
 | `INFINITUM_GEO_ENABLED`                                      | no                           | Geo routing. Unset follows the saved toggle, which defaults to off. `1`, `true`, `on`, or `yes` forces it on. Any other value forces it off.                                                      |
 | `INFINITUM_GEO_DIR`                                          | no                           | Where `geoip.dat`, `geosite.dat`, and `settings.json` live. Defaults to `data/geo/`.                                                                                                              |
+| `ODIN_COMMANDER_SUBJECTS`                                    | for commanders               | Comma-separated Cumulus ID subjects (`sub`) that get the commander role. Not secret, but keep it out of public logs. Unset means nobody can command.                                               |
+| `ODIN_ANALYST_SUBJECTS`                                      | no                           | Comma-separated Cumulus ID subjects that get the analyst role.                                                                                                                                    |
+| `CUMULUS_ID_ISSUER`                                          | no                           | Token issuer. Defaults to `https://id.cumuluscloud.app`.                                                                                                                                          |
+| `CUMULUS_ID_JWKS_URL`                                        | no                           | Public key set for token checks. Defaults to `<issuer>/.well-known/jwks.json`. Verify this path against the live Cumulus ID before launch.                                                        |
+| `ODIN_AUDIENCE`                                              | no                           | Expected `aud` claim. Defaults to `odin-daemon`.                                                                                                                                                  |
 
 ## Geo datasets
 

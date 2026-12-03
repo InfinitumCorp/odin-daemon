@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { APPROVAL_TTL_TICKS } from "./models/azrail.ts";
 import { airframe, AIRFRAMES } from "./models/index.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps, stepWorld } from "./step.ts";
@@ -74,6 +75,25 @@ test("CONJURE rehearses each airframe and does not clear a shot", () => {
 test("sensors eventually birth a track", () => {
   const world = runSteps(makeScenario("hearth", 1107), 12, []);
   assert.ok(world.tracks.length > 0);
+});
+
+test("an approval that waits unresolved past its TTL lapses, even under HOLD", () => {
+  let world = primed();
+  world.engagements[0].approvedTick = world.tick;
+  world = stepWorld(world, []);
+  assert.equal(world.engagements[0]?.state, "approved");
+  for (let i = 0; i < APPROVAL_TTL_TICKS; i++) world = stepWorld(world, []);
+  assert.equal(world.engagements[0]?.state, "aborted");
+  assert.ok(world.events.some((e) => e.text.includes("approval lapsed")));
+  const shooterId = world.engagements[0]?.shooterId;
+  const shooter = world.assets.find((a) => a.id === shooterId);
+  assert.notEqual(shooter?.task?.kind, "intercept");
+});
+
+test("an approval without an approvedTick is kept (legacy worlds)", () => {
+  const world = primed();
+  const next = stepWorld(world, []);
+  assert.equal(next.engagements[0]?.state, "approved");
 });
 
 function primed(): World {

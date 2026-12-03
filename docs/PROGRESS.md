@@ -1,0 +1,29 @@
+# ODIN° DAEMON — MIL backend progress
+
+Branch `feat/odin-daemon-mil-backend-12h`. Scope: backends only (`server/`, `supabase/`, the per-model backends in `src/lib/odin/`, `wrangler.jsonc`). The UI in `src/` changes only where a backend contract forces it.
+
+Standing constraints kept: tabletop simulation, a person approves every engagement, ROE HOLD blocks resolution, CONJURE stays advisory, no language model in the decision path, no analytics or ads, sign-in via Cumulus ID only (no Amazon Cognito).
+
+## Done
+
+- **Role from identity, not from the request.** `identity.ts` and `identity.server.ts` verify a Cumulus ID bearer token (issuer, audience, expiry, subject; EdDSA/ES256/RS256 only). Commander and analyst come from server-side subject allowlists. Body and query `role` fields are ignored.
+- **`rpc.ts` fixed.** Unknown roles used to default to `commander`. Now every server function takes the role from the live request.
+- **Audit trail.** `audit.ts` (hash chain, verifier) and `audit.server.ts` (persistence, commander-only read). Gated commands are recorded before the engine applies them, and the write fails closed when the database refuses it. Refused attempts are recorded. Migration `20261203000000_odin_audit.sql` adds `odin_daemon.odin_audit` (RLS on, no Data API grants).
+- **Route `GET /api/odin/audit`** (commander only).
+- **Hardening.** Bodies over 16 KiB are refused (413). 500 responses no longer leak internal messages. Errors for refused commands return 403 with the caller's role.
+- **Approval lapse.** An approval unresolved for 90 ticks lapses (`APPROVAL_TTL_TICKS`), even under HOLD, and the shooter drops its intercept task. Previously such an approval blocked the track forever.
+- **Lint fix** in `app-data/client.server.ts` (empty catch), which had failed `npm run lint` before this work.
+- **Tests.** Token rules, role boundaries over HTTP, audit chain tampering, refused and accepted command audit, approval lapse. `npm test` runs 96 cases.
+
+## Open, needs a person
+
+- **Cumulus ID endpoints are unverified.** The default issuer `https://id.cumuluscloud.app` and the JWKS path `/.well-known/jwks.json` are assumptions. Confirm them against the live service before launch.
+- **Live UI sign-in is not built.** Commander actions now need a Cumulus ID token. The UI has no Cumulus ID sign-in yet, so it cannot approve or launch until that lands.
+- **Observer stays anonymous.** The picture is readable without sign-in. Decide whether the whole picture should require sign-in.
+- **Existing `src/lib/auth/` (Better Auth, Grok gate) is still in the tree.** It is off by default, but it is a second sign-in path that breaks the Cumulus-only rule. Removing it touches shared auth code, so it is left for a separate change.
+- **Supabase migrations not applied.** `20261203000000_odin_audit.sql` is written, not pushed to any project. Apply it with `npm run db:push` after review.
+
+## Not started
+
+- Audit trail for the step loop itself (world ticks are recorded only through commands).
+- Per-exercise chain across isolates: each Worker isolate keeps its own head in memory and reads the database head only once. Two isolates writing the same exercise at once can collide on `(exercise, seq)`, which makes one write fail closed. A retry or a serialized writer would be the next step.

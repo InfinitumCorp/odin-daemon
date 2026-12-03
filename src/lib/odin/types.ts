@@ -80,6 +80,8 @@ export interface Engagement {
   pk: number;
   reason: string;
   result?: "stopped" | "miss";
+  /** Tick at which a person approved it. An approval lapses after APPROVAL_TTL_TICKS. */
+  approvedTick?: number;
 }
 
 export interface SimEvent {
