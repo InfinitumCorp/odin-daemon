@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { commandsOf } from "./commands.ts";
+import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
 import type { Role, ScenarioId, Trace, World } from "./types.ts";
 
 /** The `role` field is accepted for old callers and ignored. Identity decides the role. */
@@ -69,6 +69,11 @@ export const resetSim = createServerFn({ method: "POST" })
 export const stepSim = createServerFn({ method: "POST" })
   .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown } & ClientRole) => {
     const steps = Math.max(1, Math.min(12, Math.floor(data?.steps ?? 1)));
+    if (tooManyCommands(data?.commands)) {
+      throw new Error(
+        `At most ${MAX_COMMANDS_PER_REQUEST} commands per request. Nothing was applied or recorded; split the batch.`,
+      );
+    }
     return { exercise: scenarioOf(data?.exercise), steps, commands: commandsOf(data?.commands) };
   })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {

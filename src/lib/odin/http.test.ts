@@ -4,6 +4,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { AuthOptions } from "./identity.server.ts";
 import { parseSubjectList, type CumulusConfig } from "./identity.ts";
 import { handleDaemonRequest } from "./http.server.ts";
+import { MAX_COMMANDS_PER_REQUEST } from "./commands.ts";
 import { picture, resetExercise } from "./service.server.ts";
 
 const ISSUER = "https://id.cumuluscloud.app";
@@ -390,4 +391,26 @@ test("an absent exercise still means the default hearth exercise", async () => {
   assert.equal(response.status, 200);
   const body = (await response.json()) as { exercise: string };
   assert.equal(body.exercise, "hearth");
+});
+
+test("a commander batch over the command cap is refused whole, with nothing applied", async () => {
+  await resetExercise("gallery", 23, { role: "commander", subject: "setup" });
+  const before = await picture("gallery");
+  const token = await tokenFor("cid_cmd_http");
+  const over = Array.from({ length: MAX_COMMANDS_PER_REQUEST + 1 }, () => ({
+    type: "roe",
+    roe: "TIGHT",
+  }));
+  const response = await handleDaemonRequest(
+    post("step", { exercise: "gallery", steps: 1, commands: over }, token),
+    "step",
+    auth,
+  );
+  assert.equal(response.status, 400);
+  const body = (await response.json()) as { ok: boolean; error: string };
+  assert.equal(body.ok, false);
+  assert.match(body.error, /Nothing was applied or recorded/);
+  const after = await picture("gallery");
+  assert.equal(after.tick, before.tick);
+  assert.equal(after.roe, before.roe);
 });

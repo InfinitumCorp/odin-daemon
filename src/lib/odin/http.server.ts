@@ -12,7 +12,7 @@ import {
   stepExercise,
   type Actor,
 } from "./service.server.ts";
-import { commandsOf } from "./commands.ts";
+import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
 import type { Role } from "./types.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -167,6 +167,15 @@ export async function handleDaemonRequest(
     if (path === "step") {
       const exercise = requestedScenario(body.exercise, "hearth");
       if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
+      if (tooManyCommands(body.commands)) {
+        return send(
+          {
+            ok: false,
+            error: `At most ${MAX_COMMANDS_PER_REQUEST} commands per request. Nothing was applied or recorded; split the batch.`,
+          },
+          400,
+        );
+      }
       const steps = Number.isFinite(body.steps) ? Math.floor(body.steps as number) : 1;
       const world = await stepExercise(exercise, actor, steps, commandsOf(body.commands));
       return send({ ok: true, role: actor.role, signedIn, exercise, world });
