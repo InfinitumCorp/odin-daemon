@@ -66,3 +66,29 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 Both items below need design work, so they are not started in this branch.
 
 - Cross-isolate chain heads: a collision is now retried (see Done), but each isolate still caches its head between writes. A fully serialized writer (advisory lock or a single writer Durable Object) would remove the retry path entirely.
+
+## Ship checklist (3 Dec 2026)
+
+Release notes are in `RELEASE-NOTES.md`.
+
+**Verified on this branch (local, Windows, Node 22 via the worktree's node_modules):**
+- `npm run typecheck`: pass.
+- `npm run lint`: pass.
+- `npm test`: 175 of 175 pass.
+- `npm run build`: pass (Worker bundle and static assets generated).
+- `npm audit --omit=dev`: 0 vulnerabilities.
+
+**Still to verify:**
+- Clean checkout install (`npm ci` from a fresh clone) and CI on the pushed branch. CI runs typecheck, lint, test and build on every push and PR.
+- Applying `20261203000000_odin_audit.sql` to a database (PGLite test passes; the live project is untouched).
+
+**Needs William (cannot be done from the repo):**
+- Merge PR #9 (CI) and PR #10 (feat/odin-mil-backend-12h to main). Not merged here.
+- Set `ODIN_AUDIENCE` to this product's Cumulus ID client audience. Until it matches, real tokens are refused.
+- Set `ODIN_COMMANDER_SUBJECTS` (and optionally `ODIN_ANALYST_SUBJECTS`). Unset means nobody can command.
+- Add a Cloudflare Rate Limiting rule on `/api/odin/*` (the per-isolate limit is a soft guard only).
+- Apply the audit migration to the Supabase project with `npm run db:push` after review.
+- Decide the open items in "Open, needs a person" (Cumulus ID sign-in UI and its client ID, anonymous clock, Grok injector, Better Auth removal, auto-deploy runner and schedule).
+- Secrets for deploy: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_URL`, `BETTER_AUTH_*` only if sign-in is turned on. None are in git.
+- Deploy: not done. `npm run deploy` needs sign-off.
+
