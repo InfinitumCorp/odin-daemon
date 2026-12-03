@@ -1,28 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { Command, Roe, Role, ScenarioId, Trace, World } from "./types.ts";
+import { commandsOf } from "./commands.ts";
+import type { Role, ScenarioId, Trace, World } from "./types.ts";
 
 /** The `role` field is accepted for old callers and ignored. Identity decides the role. */
 interface ClientRole {
   role?: Role;
-}
-
-function asCommands(value: unknown): Command[] {
-  if (!Array.isArray(value)) return [];
-  const out: Command[] = [];
-  for (const item of value.slice(0, 8)) {
-    if (!item || typeof item !== "object") continue;
-    const command = item as Command;
-    if (command.type === "approve" || command.type === "deny") {
-      if (typeof command.engagementId === "string") out.push(command);
-    } else if (command.type === "launch" && typeof command.assetId === "string") {
-      out.push(command);
-    } else if (command.type === "adopt" && typeof command.coaId === "string") {
-      out.push(command);
-    } else if (command.type === "roe" && (command.roe === "HOLD" || command.roe === "TIGHT")) {
-      out.push({ type: "roe", roe: command.roe satisfies Roe });
-    }
-  }
-  return out;
 }
 
 /** Resolve the caller from the live request. Anonymous callers are observers. */
@@ -87,7 +69,7 @@ export const resetSim = createServerFn({ method: "POST" })
 export const stepSim = createServerFn({ method: "POST" })
   .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown } & ClientRole) => {
     const steps = Math.max(1, Math.min(12, Math.floor(data?.steps ?? 1)));
-    return { exercise: scenarioOf(data?.exercise), steps, commands: asCommands(data?.commands) };
+    return { exercise: scenarioOf(data?.exercise), steps, commands: commandsOf(data?.commands) };
   })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();

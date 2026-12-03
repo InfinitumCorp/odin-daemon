@@ -1,0 +1,31 @@
+import type { Command, Roe } from "./types.ts";
+
+/** Most commands one request may carry. Extra items are dropped, not refused. */
+export const MAX_COMMANDS_PER_REQUEST = 8;
+
+/**
+ * Parse the commands a client sent. Only the four command shapes the engine
+ * knows pass, and each keeps only the fields it needs. Anything else is dropped,
+ * so a malformed item can never reach the engine or the audit trail. Shared by
+ * the HTTP route and the console server functions, so they cannot drift.
+ */
+export function commandsOf(value: unknown): Command[] {
+  if (!Array.isArray(value)) return [];
+  const out: Command[] = [];
+  for (const item of value.slice(0, MAX_COMMANDS_PER_REQUEST)) {
+    if (!item || typeof item !== "object") continue;
+    const command = item as Partial<Record<string, unknown>>;
+    if (command.type === "approve" || command.type === "deny") {
+      if (typeof command.engagementId === "string") {
+        out.push({ type: command.type, engagementId: command.engagementId });
+      }
+    } else if (command.type === "launch" && typeof command.assetId === "string") {
+      out.push({ type: "launch", assetId: command.assetId });
+    } else if (command.type === "adopt" && typeof command.coaId === "string") {
+      out.push({ type: "adopt", coaId: command.coaId });
+    } else if (command.type === "roe" && (command.roe === "HOLD" || command.roe === "TIGHT")) {
+      out.push({ type: "roe", roe: command.roe satisfies Roe });
+    }
+  }
+  return out;
+}

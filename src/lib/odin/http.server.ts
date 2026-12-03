@@ -9,34 +9,13 @@ import {
   stepExercise,
   type Actor,
 } from "./service.server.ts";
-import type { Command, Role, Roe } from "./types.ts";
+import { commandsOf } from "./commands.ts";
+import type { Role } from "./types.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
-}
-
-function commandsOf(value: unknown): Command[] {
-  if (!Array.isArray(value)) return [];
-  const out: Command[] = [];
-  for (const item of value.slice(0, 8)) {
-    if (!item || typeof item !== "object") continue;
-    const command = item as Command;
-    if (
-      (command.type === "approve" || command.type === "deny") &&
-      typeof command.engagementId === "string"
-    ) {
-      out.push(command);
-    } else if (command.type === "launch" && typeof command.assetId === "string") {
-      out.push(command);
-    } else if (command.type === "adopt" && typeof command.coaId === "string") {
-      out.push(command);
-    } else if (command.type === "roe" && (command.roe === "HOLD" || command.roe === "TIGHT")) {
-      out.push({ type: "roe", roe: command.roe satisfies Roe });
-    }
-  }
-  return out;
 }
 
 type BodyResult = { body: Record<string, unknown> } | { status: 400 | 413 };
