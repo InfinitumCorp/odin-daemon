@@ -1,4 +1,4 @@
-import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
+import { commandProblem, commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
 import { requestedExercise, UNKNOWN_EXERCISE_MESSAGE } from "./exercise.ts";
 import type { Command, ScenarioId } from "./types.ts";
 
@@ -44,6 +44,8 @@ export function parseStepInput(data: { exercise?: unknown; steps?: unknown; comm
       error: `At most ${MAX_COMMANDS_PER_REQUEST} commands per request. Nothing was applied or recorded; split the batch.`,
     };
   }
+  const problem = commandProblem(data?.commands);
+  if (problem) return { ok: false, error: problem };
   const count = numberField(data?.steps, 1, "steps");
   if (!count.ok) return count;
   const steps = Math.max(1, Math.min(12, Math.floor(count.value)));

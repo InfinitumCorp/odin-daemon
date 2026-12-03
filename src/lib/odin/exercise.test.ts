@@ -80,16 +80,30 @@ test("an over-long command batch is refused whole, not cut", () => {
   if (!parsed.ok) assert.match(parsed.error, /Nothing was applied or recorded/);
 });
 
-test("step commands keep only the known shapes and their fields", () => {
+test("a valid command keeps only its own fields", () => {
   const parsed = parseStepInput({
-    commands: [
-      { type: "approve", engagementId: "e1", role: "commander", extra: true },
-      { type: "explode" },
-      { type: "roe", roe: "OPEN" },
-    ],
+    commands: [{ type: "approve", engagementId: "e1", role: "commander", extra: true }],
   });
   assert.deepEqual(parsed, {
     ok: true,
     value: { exercise: "hearth", steps: 1, commands: [{ type: "approve", engagementId: "e1" }] },
+  });
+});
+
+test("a batch holding a malformed command is refused whole, so no approval is silently dropped", () => {
+  const parsed = parseStepInput({
+    commands: [{ type: "approve", engagementId: "e1" }, { type: "explode" }],
+  });
+  assert.equal(parsed.ok, false);
+  if (!parsed.ok) assert.match(parsed.error, /Command 2 is not a known command/);
+});
+
+test("a commands value that is not a list is refused, and an absent one means none", () => {
+  const notList = parseStepInput({ commands: "approve" });
+  assert.equal(notList.ok, false);
+  if (!notList.ok) assert.match(notList.error, /`commands` must be a list/);
+  assert.deepEqual(parseStepInput({ commands: null }), {
+    ok: true,
+    value: { exercise: "hearth", steps: 1, commands: [] },
   });
 });

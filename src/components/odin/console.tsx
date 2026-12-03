@@ -1,6 +1,7 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
 import { geoRoutingPref } from "@/lib/geo/pref";
+import { MAX_COMMANDS_PER_REQUEST } from "@/lib/odin/commands";
 import { MODULES, PROVENANCE } from "@/lib/odin/catalog";
 import { forecastFor } from "@/lib/odin/conjure";
 import { airframe } from "@/lib/odin/models/index";
@@ -57,7 +58,8 @@ export function Console({ initial }: { initial: { world: World; trace: Trace } }
   const beat = async (steps?: number) => {
     if (busy.current) return;
     busy.current = true;
-    const commands = queue.current.splice(0, queue.current.length);
+    // The server refuses a batch over the cap whole, so send at most the cap and keep the rest queued.
+    const commands = queue.current.splice(0, MAX_COMMANDS_PER_REQUEST);
     try {
       const result = await step({
         data: {
@@ -76,6 +78,8 @@ export function Console({ initial }: { initial: { world: World; trace: Trace } }
       if (commands.length > 0) setRunning(false);
     } finally {
       busy.current = false;
+      // Commands queued while a step was in flight would otherwise wait for the next click.
+      if (queue.current.length > 0) void beat(1);
     }
   };
 

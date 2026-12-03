@@ -509,6 +509,28 @@ test("a commander batch over the command cap is refused whole, with nothing appl
   assert.equal(after.roe, before.roe);
 });
 
+test("a commander batch with a malformed command is refused whole, and its valid part is not applied", async () => {
+  await resetExercise("gallery", 29, { role: "commander", subject: "setup" });
+  const before = await picture("gallery");
+  const token = await tokenFor("cid_cmd_bad");
+  const response = await handleDaemonRequest(
+    post(
+      "step",
+      { exercise: "gallery", steps: 1, commands: [{ type: "roe", roe: "TIGHT" }, { type: "roe", roe: "OPEN" }] },
+      token,
+    ),
+    "step",
+    auth,
+  );
+  assert.equal(response.status, 400);
+  const body = (await response.json()) as { ok: boolean; error: string };
+  assert.equal(body.ok, false);
+  assert.match(body.error, /Command 2 is not a known command/);
+  const after = await picture("gallery");
+  assert.equal(after.tick, before.tick);
+  assert.equal(after.roe, before.roe);
+});
+
 test("a caller past its write limit gets 429 with Retry-After, before its body is read or applied", async () => {
   const limits = createRouteLimits({
     read: { limit: 100, windowMs: 60_000 },

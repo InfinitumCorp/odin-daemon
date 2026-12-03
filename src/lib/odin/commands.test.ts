@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
+import { commandProblem, commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
 
 test("only the known command shapes pass, rebuilt with just their own fields", () => {
   const out = commandsOf([
@@ -41,4 +41,14 @@ test("a request over the cap is flagged for refusal, not cut", () => {
   assert.equal(tooManyCommands([...at, { type: "roe", roe: "TIGHT" }]), true);
   assert.equal(tooManyCommands(undefined), false);
   assert.equal(tooManyCommands({ length: 99 }), false);
+});
+
+test("a command list is valid only when every item is a known shape", () => {
+  assert.equal(commandProblem(undefined), null);
+  assert.equal(commandProblem(null), null);
+  assert.equal(commandProblem([]), null);
+  assert.equal(commandProblem([{ type: "roe", roe: "HOLD" }, { type: "launch", assetId: "a" }]), null);
+  assert.match(commandProblem([{ type: "roe", roe: "OPEN" }]) ?? "", /Command 1/);
+  assert.match(commandProblem([{ type: "launch", assetId: "a" }, null]) ?? "", /Command 2/);
+  assert.match(commandProblem({ type: "roe", roe: "HOLD" }) ?? "", /must be a list/);
 });
