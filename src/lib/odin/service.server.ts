@@ -45,6 +45,9 @@ export interface Actor {
   subject: string | null;
 }
 
+/** Ticks between periodic saves of an uncommanded clock. */
+const PERIODIC_SAVE_TICKS = 5;
+
 const DENIED = "Commander clearance required. The picture was not changed.";
 
 /** Thrown when a configured database refuses a save. The HTTP layer maps it to 503. */
@@ -242,7 +245,13 @@ export async function stepExercise(
     const next = runSteps(slot.world, n, commands);
     if (commands.length > 0) {
       await saveCommanded(scenario, actor, slot.world.tick, written, next);
-    } else if (next.tick % 5 === 0) {
+    } else if (
+      Math.floor(next.tick / PERIODIC_SAVE_TICKS) >
+      Math.floor(slot.world.tick / PERIODIC_SAVE_TICKS)
+    ) {
+      // Save whenever the clock passes a multiple of PERIODIC_SAVE_TICKS. A
+      // check on `tick % 5 === 0` missed the mark when a multi-step request
+      // jumped over it, so a cold start could roll back more than intended.
       await writeDb(id, next);
     }
     slot.world = next;

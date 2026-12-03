@@ -154,3 +154,21 @@ test("a reset the database refuses leaves the picture as it was and is audited",
   assert.equal(denied?.detail, `seed 61; not persisted; cancels accepted seq ${accepted?.seq}`);
   assert.equal(await verifyAuditChain(trail), true);
 });
+
+test("a multi-step request that passes a save mark still saves the picture", async () => {
+  const { setWorldWriterForTest } = await import("./service.server.ts");
+  await resetExercise("hearth", 91, COMMANDER);
+  const saved: number[] = [];
+  setWorldWriterForTest(async (_id, world) => {
+    saved.push(world.tick);
+  });
+  try {
+    await stepExercise("hearth", OBSERVER, 3, []);
+    assert.deepEqual(saved, [], "tick 3 is below the first save mark");
+    const jumped = await stepExercise("hearth", OBSERVER, 3, []);
+    assert.equal(jumped.tick, 6);
+    assert.deepEqual(saved, [6], "the jump from 3 to 6 passes tick 5, so it is saved");
+  } finally {
+    setWorldWriterForTest(null);
+  }
+});
