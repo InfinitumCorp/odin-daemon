@@ -33,6 +33,8 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **A failed read no longer resets the exercise (3 Dec 2026, data-loss bug).** `readDb` swallowed database errors and returned "no row", so the next request seeded a fresh world and the write overwrote the stored picture. A failed read now returns 503 ("could not be read. Nothing was changed. Retry."), and a stored row that does not parse is refused, not replaced. `service.read.test.ts` covers both.
 - **CI workflow** (`.github/workflows/ci.yml`) runs typecheck, lint, test and build on every push and PR. Auto deploy waits on it. Open as PR #9 for review; not merged.
 
+- **The step loop needs no audit entries of its own (3 Dec 2026).** The engine has no clock, `Math.random` or other hidden input: the seed and the world's own `rng` decide every tick. Each accepted command is in the trail with the tick it was applied at, so the trail plus the seed rebuilds the picture. `replay.test.ts` drives 60 mixed batches in each exercise on three seeds, keeps only what the trail would hold, replays it from a fresh world, and requires the same picture. Auditing every uncommanded step would add a row per observer request for no new information, so it is not done. The anonymous-clock question stays open (see below) because it is about who may advance time, not what is recorded.
+
 ## Open, needs a person
 
 - **Cumulus ID issuer and key set checked live (3 Dec 2026).** The realm is `https://id.cumuluscloud.app/realms/cumulus` and its keys sit at `/protocol/openid-connect/certs` (one ES256 key). The defaults now point there; the old bare host would have refused every real token. Still open: `ODIN_AUDIENCE` must match the audience the realm puts in odin-daemon's tokens, which needs a Cumulus ID client setting from a person.
@@ -47,5 +49,4 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 
 Both items below need design work, so they are not started in this branch.
 
-- Audit trail for the step loop itself (world ticks are recorded only through commands).
 - Cross-isolate chain heads: a collision is now retried (see Done), but each isolate still caches its head between writes. A fully serialized writer (advisory lock or a single writer Durable Object) would remove the retry path entirely.
