@@ -67,7 +67,10 @@ test("CONJURE rehearses each airframe and does not clear a shot", () => {
   const pad = world.forecasts.find((f) => f.klass === "FLOWER");
   assert.ok(az && pad);
   assert.notEqual(az.proposition, pad.proposition);
-  assert.equal(world.engagements.every((e) => e.state !== "approved"), true);
+  assert.equal(
+    world.engagements.every((e) => e.state !== "approved"),
+    true,
+  );
   const again = makeScenario("hearth", 42);
   assert.deepEqual(world.forecasts, again.forecasts);
 });
@@ -130,3 +133,17 @@ function primed(): World {
   world.roe = "HOLD";
   return world;
 }
+
+test("a denied shot is not re-asked of the same shooter for 40 ticks", () => {
+  const world = primed();
+  world.engagements[0].state = "pending";
+  let next = stepWorld(world, [{ type: "deny", engagementId: "E-TEST" }]);
+  assert.equal(next.engagements[0]?.state, "denied");
+  const shooterId = world.engagements[0].shooterId;
+  assert.ok(next.suppress.some((s) => s.key === `${shooterId}:T-TEST`));
+  for (let i = 0; i < 39; i++) next = stepWorld(next, []);
+  const reasked = next.engagements.filter(
+    (e) => e.shooterId === shooterId && e.trackId === "T-TEST" && e.state === "pending",
+  );
+  assert.equal(reasked.length, 0);
+});
