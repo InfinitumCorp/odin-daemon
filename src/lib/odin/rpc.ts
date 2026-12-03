@@ -1,6 +1,12 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start";
 import { currentToken } from "./cumulus-session.ts";
-import { parseResetInput, parseStepInput, type ResetInput, type StepInput } from "./rpc-input.ts";
+import {
+  DEFAULT_SEED,
+  parseResetInput,
+  parseStepInput,
+  type ResetInput,
+  type StepInput,
+} from "./rpc-input.ts";
 import { checkRate, isolateLimits, type RequestClass } from "./rate-limit.ts";
 import type { Role, ScenarioId, Trace, World } from "./types.ts";
 
@@ -55,9 +61,10 @@ export const bootstrapSim = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { picture, resetExercise } = await import("./service.server.ts");
-    const actor = await actorFromRequest("read");
+    // A bootstrap with a non-default seed may reset the exercise, so it counts as a write.
+    const actor = await actorFromRequest(data.seed !== DEFAULT_SEED ? "write" : "read");
     const world =
-      actor.role === "commander" && data.seed !== 1107
+      actor.role === "commander" && data.seed !== DEFAULT_SEED
         ? await resetExercise(data.scenario, data.seed, actor)
         : await picture(data.scenario);
     const { withGeoTrace } = await import("../geo/hook.server.ts");

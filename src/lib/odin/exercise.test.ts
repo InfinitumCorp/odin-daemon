@@ -32,10 +32,7 @@ test("a reset with no exercise still means hearth, with a whole-number seed", ()
     ok: true,
     value: { scenario: "gallery", seed: 42 },
   });
-  assert.deepEqual(parseResetInput({ scenario: "harbor", seed: Number.NaN }), {
-    ok: true,
-    value: { scenario: "harbor", seed: 1107 },
-  });
+  assert.equal(parseResetInput({ scenario: "harbor", seed: Number.NaN }).ok, false);
 });
 
 test("a step with a typo'd exercise is refused rather than applied to hearth", () => {
@@ -53,10 +50,24 @@ test("step counts are clamped to 1 through 12 and never become NaN", () => {
   assert.equal(steps(-50), 1);
   assert.equal(steps(3.8), 3);
   assert.equal(steps(999), 12);
-  assert.equal(steps(Number.NaN), 1);
-  assert.equal(steps(Number.POSITIVE_INFINITY), 1);
-  assert.equal(steps("7"), 1);
   assert.equal(steps(undefined), 1);
+  assert.equal(steps(null), 1);
+});
+
+test("a step count that is not a number is refused, not quietly read as 1", () => {
+  for (const value of ["7", "12", true, { n: 3 }, [4], Number.NaN, Number.POSITIVE_INFINITY]) {
+    const parsed = parseStepInput({ exercise: "hearth", steps: value });
+    assert.equal(parsed.ok, false, `steps ${JSON.stringify(value)} should be refused`);
+  }
+});
+
+test("a seed that is not a number is refused, never replaced by the default seed", () => {
+  const seed = (value: unknown) => parseResetInput({ scenario: "harbor", seed: value });
+  assert.deepEqual(seed(undefined), { ok: true, value: { scenario: "harbor", seed: 1107 } });
+  assert.deepEqual(seed(42.9), { ok: true, value: { scenario: "harbor", seed: 42 } });
+  for (const value of ["42", "", false, { seed: 3 }, Number.NaN]) {
+    assert.equal(seed(value).ok, false, `seed ${JSON.stringify(value)} should be refused`);
+  }
 });
 
 test("an over-long command batch is refused whole, not cut", () => {

@@ -435,6 +435,33 @@ test("an unknown exercise on step is refused with 400 and advances nothing", asy
   assert.equal(after.tick, before.tick);
 });
 
+test("a step count sent as text is refused with 400 and advances nothing", async () => {
+  const before = await picture("hearth");
+  const response = await handleDaemonRequest(
+    post("step", { exercise: "hearth", steps: "7" }),
+    "step",
+    auth,
+  );
+  assert.equal(response.status, 400);
+  const after = await picture("hearth");
+  assert.equal(after.tick, before.tick);
+});
+
+test("a reset seed sent as text is refused and does not reset to the default seed", async () => {
+  await resetExercise("hearth", 41, { role: "commander", subject: "setup" });
+  const before = await picture("hearth");
+  const token = await tokenFor("cid_cmd_http");
+  const response = await handleDaemonRequest(
+    post("reset", { scenario: "hearth", seed: "42" }, token),
+    "reset",
+    auth,
+  );
+  assert.equal(response.status, 400);
+  const after = await picture("hearth");
+  assert.equal(after.tick, before.tick);
+  assert.equal(after.seed, before.seed);
+});
+
 test("a commander reset of an unknown scenario is refused and does not reset hearth", async () => {
   await resetExercise("hearth", 31, { role: "commander", subject: "setup" });
   const before = await picture("hearth");

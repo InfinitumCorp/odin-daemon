@@ -11,7 +11,7 @@ import {
   stepExercise,
   type Actor,
 } from "./service.server.ts";
-import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
+import { parseResetInput, parseStepInput } from "./rpc-input.ts";
 import { AUDIT_MEMORY_LIMIT } from "./audit.ts";
 import type { Role } from "./types.ts";
 import { checkRate, isolateLimits, type RequestClass, type RouteLimits } from "./rate-limit.ts";
@@ -202,26 +202,19 @@ export async function handleDaemonRequest(
     }
     const body = read.body;
 
+    // Step and reset inputs are parsed by the same rules the console uses (rpc-input.ts),
+    // so a refused input is refused the same way on both paths and changes nothing.
     if (path === "step") {
-      const exercise = requestedExercise(body.exercise, "hearth");
-      if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
-      if (tooManyCommands(body.commands)) {
-        return send(
-          {
-            ok: false,
-            error: `At most ${MAX_COMMANDS_PER_REQUEST} commands per request. Nothing was applied or recorded; split the batch.`,
-          },
-          400,
-        );
-      }
-      const steps = Number.isFinite(body.steps) ? Math.floor(body.steps as number) : 1;
-      const world = await stepExercise(exercise, actor, steps, commandsOf(body.commands));
+      const parsed = parseStepInput(body);
+      if (!parsed.ok) return send({ ok: false, error: parsed.error }, 400);
+      const { exercise, steps, commands } = parsed.value;
+      const world = await stepExercise(exercise, actor, steps, commands);
       return send({ ok: true, role: actor.role, signedIn, exercise, world });
     }
     if (path === "reset") {
-      const scenario = requestedExercise(body.scenario ?? body.exercise, "hearth");
-      if (!scenario) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
-      const seed = Number.isFinite(body.seed) ? Math.floor(body.seed as number) : 1107;
+      const parsed = parseResetInput(body);
+      if (!parsed.ok) return send({ ok: false, error: parsed.error }, 400);
+      const { scenario, seed } = parsed.value;
       const world = await resetExercise(scenario, seed, actor);
       return send({ ok: true, role: actor.role, signedIn, exercise: scenario, world });
     }

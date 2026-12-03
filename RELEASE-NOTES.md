@@ -22,6 +22,8 @@ Branch `feat/odin-daemon-mil-backend-12h`. Tabletop simulation only. A person ap
 - Airframe sensing is clamped to [0, 1].
 - Cold-start race no longer drops an applied step.
 - Batches over 8 commands are refused whole (400).
+- A step `steps` or reset `seed` sent as text (or any non-number) is refused with 400 and changes nothing. It used to be silently replaced (1 step, or seed 1107).
+- A console bootstrap that may reset the exercise counts against the write limit.
 
 ### API
 - `GET /api/odin/audit` takes `before` and `limit`, returns `nextBefore`, `truncated`, `chainVerified`.
