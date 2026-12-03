@@ -91,11 +91,10 @@ Release notes are in `RELEASE-NOTES.md`.
 - `npm run build`: pass (Worker bundle and static assets generated).
 - `npm audit`: 0 vulnerabilities, dev tooling included.
 - Clean checkout: a fresh `git clone` of the branch at commit 380ba0a ran `npm ci`, typecheck, lint, test (90 script and 192 product tests at that commit) and build, all passing.
-- CI on PR #9 was green on the pushed commits before this section's last change (`ci.yml`: typecheck, lint, test, build).
+- CI on PR #9 is green on 1a299cd (`ci.yml`: typecheck, lint, test, build). The lockfile was regenerated with npm 10 because CI runs npm 10 and reported the npm 11 lock as out of sync. Regenerate with `npx -y npm@10 install --package-lock-only` after any dependency change.
 
 **Still to verify:**
 - Applying `20261203000000_odin_audit.sql` to a database (PGLite test passes; the live project is untouched).
-- A CI run on the newest commit (watch PR #9).
 
 **Needs William (cannot be done from the repo):**
 - Merge PR #9 (CI) and PR #10 (feat/odin-mil-backend-12h to main). Not merged here.
