@@ -4,7 +4,7 @@ import { APPROVAL_TTL_TICKS } from "./models/azrail.ts";
 import { airframe, AIRFRAMES } from "./models/index.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps, stepWorld } from "./step.ts";
-import type { Asset, Track, World } from "./types.ts";
+import type { Asset, Command, Track, World } from "./types.ts";
 
 test("same seed stays identical across 30 steps", () => {
   let a = makeScenario("hearth", 42);
@@ -146,4 +146,41 @@ test("a denied shot is not re-asked of the same shooter for 40 ticks", () => {
     (e) => e.shooterId === shooterId && e.trackId === "T-TEST" && e.state === "pending",
   );
   assert.equal(reasked.length, 0);
+});
+
+function nonFinitePaths(value: unknown, path = "world", out: string[] = []): string[] {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) out.push(path);
+  } else if (Array.isArray(value)) {
+    value.forEach((v, i) => nonFinitePaths(v, `${path}[${i}]`, out));
+  } else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) nonFinitePaths(v, `${path}.${k}`, out);
+  }
+  return out;
+}
+
+test("over 400 ticks with commands in every scenario, the picture stays finite and keeps its asset list", () => {
+  for (const scenario of ["hearth", "harbor", "gallery"] as const) {
+    for (const seed of [1, 2, 3]) {
+      let world = makeScenario(scenario, seed);
+      for (let t = 0; t < 400; t++) {
+        const commands: Command[] = [];
+        const pending = world.engagements.find((e) => e.state === "pending");
+        if (pending)
+          commands.push({ type: t % 3 === 0 ? "deny" : "approve", engagementId: pending.id });
+        if (t % 50 === 0) commands.push({ type: "roe", roe: t % 100 === 0 ? "TIGHT" : "HOLD" });
+        const docked = world.assets.find(
+          (a) => a.status === "docked" && airframe(a.klass).launchable,
+        );
+        if (docked && t % 37 === 0) commands.push({ type: "launch", assetId: docked.id });
+        const coa = world.coas[0];
+        if (coa && t % 61 === 0) commands.push({ type: "adopt", coaId: coa.id });
+        world = stepWorld(world, commands);
+        const bad = nonFinitePaths(world);
+        assert.deepEqual(bad.slice(0, 5), [], `${scenario}/${seed} tick ${world.tick}`);
+      }
+      assert.equal(world.tick, 400);
+      assert.equal(world.assets.length, makeScenario(scenario, seed).assets.length);
+    }
+  }
 });

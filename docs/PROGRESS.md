@@ -13,7 +13,8 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Hardening.** Bodies over 16 KiB are refused (413). 500 responses no longer leak internal messages. Errors for refused commands return 403 with the caller's role.
 - **Approval lapse.** An approval unresolved for 90 ticks lapses (`APPROVAL_TTL_TICKS`), even under HOLD, and the shooter drops its intercept task. Previously such an approval blocked the track forever.
 - **Lint fix** in `app-data/client.server.ts` (empty catch), which had failed `npm run lint` before this work.
-- **Tests.** Token rules, role boundaries over HTTP, audit chain tampering, refused and accepted command audit, approval lapse, windowed trails, refused reset, malformed bodies. `npm test` runs 116 cases.
+- **Long-run engine test.** 400 ticks in each scenario and three seeds, with approvals, denials, ROE changes, launches and adoptions. The picture never holds a NaN or infinite number.
+- **Tests.** Token rules, role boundaries over HTTP, audit chain tampering, refused and accepted command audit, approval lapse, windowed trails, refused reset, malformed bodies. `npm test` runs 117 cases.
 
 - **Audit appends are serialized per exercise.** Concurrent gated commands in one isolate used to claim the same `seq` and fork the chain (reproduced by `audit.test.ts`). Appends now queue, and a `(exercise, seq)` collision with another isolate re-reads the head and retries up to three times, then fails closed. `GET /api/odin/audit` reports `chainVerified`.
 
