@@ -54,6 +54,11 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Step and reset counts are refused when they are not numbers (3 Dec 2026, bug fix).** A `steps` of `"12"` used to advance 1 step, and a `seed` of `"42"` used to reset to the default seed 1107, with no error. Now a present value that is not a finite number gets a 400 and changes nothing; absent values keep their defaults. The HTTP route and the console server functions share `parseStepInput` and `parseResetInput` in `rpc-input.ts`, so both refuse the same way. `exercise.test.ts` and `http.test.ts` cover it.
 - **A console bootstrap that may reset counts as a write (3 Dec 2026, rate-limit gap).** `bootstrapSim` with a non-default seed can reset the exercise for a commander, but it was counted against the read limit. It now counts as a write whenever the seed is not the default.
 
+- **A malformed command refuses the batch (3 Dec 2026, audit gap).** A `commands` value that is not a list, or an item that is not one of the four command shapes, was dropped without a trace, so a typo'd approval was neither applied nor recorded. `commandProblem` in `commands.ts` now refuses the whole step with 400 and changes nothing, on HTTP and in the console functions alike (`rpc-input.ts`). `commandsOf` still rebuilds valid items from their own fields.
+- **The console no longer loses queued commands (3 Dec 2026, bug fix).** The console sent its whole queue in one request, so nine clicks during one step were refused as one batch and lost, and commands queued while a step was in flight waited for the next click. It now sends at most 8 and sends the rest on the next step.
+- **The console sign-in return fails safe (3 Dec 2026, bug fix).** A corrupt saved PKCE entry, a refused or unreachable token exchange, or an empty `VITE_CUMULUS_ISSUER` used to raise an unhandled error or point at an empty issuer. `readPkce` and `returnedCodeAndState` in `cumulus-session.ts` are pure and tested; the exchange failure returns "signed out".
+- **Dependency audit clean including dev tooling (3 Dec 2026).** `npm audit fix` without `--force` moved `cross-spawn` (critical, Windows batch-file command injection, dev) and `minimatch` (moderate, dev) to fixed versions. `npm audit` reports 0. The Dependabot alert on `minimatch` is closed by the same change.
+
 ## Open, needs a person
 
 - **Cumulus ID issuer and key set checked live (3 Dec 2026).** The realm is `https://id.cumuluscloud.app/realms/cumulus` and its keys sit at `/protocol/openid-connect/certs` (one ES256 key). The defaults now point there; the old bare host would have refused every real token. Still open: `ODIN_AUDIENCE` must match the audience the realm puts in odin-daemon's tokens, which needs a Cumulus ID client setting from a person.
@@ -79,16 +84,18 @@ Both items below need design work, so they are not started in this branch.
 
 Release notes are in `RELEASE-NOTES.md`.
 
-**Verified on this branch (local, Windows, Node 22 via the worktree's node_modules):**
+**Verified on this branch (local, Windows, Node 22 via the worktree's node_modules), 3 Dec 2026:**
 - `npm run typecheck`: pass.
 - `npm run lint`: pass.
-- `npm test`: 186 of 186 product tests and 90 of 90 script tests pass.
+- `npm test`: 196 of 196 product tests and 90 of 90 script tests pass.
 - `npm run build`: pass (Worker bundle and static assets generated).
-- `npm audit --omit=dev`: 0 vulnerabilities.
+- `npm audit`: 0 vulnerabilities, dev tooling included.
+- Clean checkout: a fresh `git clone` of the branch at commit 380ba0a ran `npm ci`, typecheck, lint, test (90 script and 192 product tests at that commit) and build, all passing.
+- CI on PR #9 was green on the pushed commits before this section's last change (`ci.yml`: typecheck, lint, test, build).
 
 **Still to verify:**
-- Clean checkout install (`npm ci` from a fresh clone) and CI on the pushed branch. CI runs typecheck, lint, test and build on every push and PR.
 - Applying `20261203000000_odin_audit.sql` to a database (PGLite test passes; the live project is untouched).
+- A CI run on the newest commit (watch PR #9).
 
 **Needs William (cannot be done from the repo):**
 - Merge PR #9 (CI) and PR #10 (feat/odin-mil-backend-12h to main). Not merged here.

@@ -24,13 +24,19 @@ Branch `feat/odin-daemon-mil-backend-12h`. Tabletop simulation only. A person ap
 - Batches over 8 commands are refused whole (400).
 - A step `steps` or reset `seed` sent as text (or any non-number) is refused with 400 and changes nothing. It used to be silently replaced (1 step, or seed 1107).
 - A console bootstrap that may reset the exercise counts against the write limit.
+- A `commands` value that is not a list, or a batch holding an item that is not one of the four command shapes, is refused whole with 400. A malformed approval used to be dropped without a trace.
+- The console sends at most 8 commands per step and sends the rest on the next step. Nine quick clicks used to be refused as one batch and lost.
+- The console sign-in return fails safe: a corrupt saved PKCE entry, a refused token exchange or an empty `VITE_CUMULUS_ISSUER` leaves the console signed out and does not raise an unhandled error.
+
+### Dependencies
+- `npm audit` reports 0 vulnerabilities, including dev-only tooling. `npm audit fix` (no `--force`) moved `cross-spawn` past a Windows batch-file command injection advisory and `minimatch` past a denial-of-service advisory. No breaking upgrade.
 
 ### API
 - `GET /api/odin/audit` takes `before` and `limit`, returns `nextBefore`, `truncated`, `chainVerified`.
 - `POST /api/odin/step` and `POST /api/odin/reset` as documented in README.md.
 
 ### Known limits (see docs/PROGRESS.md, "Open, needs a person")
-- No Cumulus ID sign-in UI yet; commanders cannot act from the browser.
+- Commander sign-in in the browser needs `VITE_CUMULUS_CLIENT_ID` (a public Cumulus ID client) and a Cumulus ID audience set on the server (`ODIN_AUDIENCE`). Without them the console stays read-only.
 - Anonymous observers can advance the clock.
 - The Grok App Builder injector is still on every HTML response.
-- Better Auth code is still in `src/lib/auth/`, off by default.
+- Better Auth code is still in `src/lib/auth/`, off by default and not mounted by any route.
