@@ -16,15 +16,14 @@ The server owns the picture. The client sends a role and commands, never a world
 | GET    | `/api/odin/health`                                |                                           |
 | GET    | `/api/odin/picture?exercise=hearth&role=observer` |                                           |
 | POST   | `/api/odin/step`                                  | `{ exercise, role, steps, commands }`     |
-| POST   | `/api/odin/reset`                                 | `{ scenario, seed, role }` commander only |
-
-| GET    | `/api/odin/audit?exercise=hearth`                 | commander only                            |
+| POST   | `/api/odin/reset`                                 | `{ scenario, seed }` commander only       |
+| GET    | `/api/odin/audit?exercise=hearth`                 | commander only; returns `chainVerified`   |
 
 Observer and analyst can watch the clock. Approve, deny, ROE, launch, and adopt require commander.
 
 ### Who is calling
 
-The role is never read from the body or the query string. The caller sends a Cumulus ID access token as `Authorization: Bearer <token>`. The server checks it against the Cumulus ID issuer's public keys (issuer and audience checked, expiry required) and maps the subject to a role through server-side allowlists. Without a valid token the caller is an anonymous observer, which can read the picture and nothing else. With no commander allowlist set, nobody can command.
+The role is never read from the body or the query string. Request bodies are capped at 16 KiB, including chunked bodies, which are cut off as they stream in. The caller sends a Cumulus ID access token as `Authorization: Bearer <token>`. The server checks it against the Cumulus ID issuer's public keys (issuer and audience checked, expiry required) and maps the subject to a role through server-side allowlists. Without a valid token the caller is an anonymous observer, which can read the picture and nothing else. With no commander allowlist set, nobody can command.
 
 Each gated command is written to a hash-chained audit trail before it reaches the engine. Refused attempts are recorded as well. An approval that waits more than 90 simulated seconds unresolved lapses, and a person must approve it again. ROE HOLD still blocks every resolution.
 

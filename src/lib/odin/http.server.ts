@@ -39,11 +39,17 @@ function commandsOf(value: unknown): Command[] {
   return out;
 }
 
+/**
+ * Read at most MAX_BODY_BYTES. A declared length over the cap is refused
+ * before any byte is read. An undeclared or chunked body is read as a stream
+ * and cut off the moment it passes the cap, so memory stays bounded.
+ */
 async function readBody(request: Request): Promise<Record<string, unknown> | null> {
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (declared > MAX_BODY_BYTES) return null;
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return null;
+  const bytes = await readCapped(request.body, MAX_BODY_BYTES);
+  if (bytes === null) return null;
+  const text = new TextDecoder().decode(bytes);
   if (!text.trim()) return {};
   try {
     const parsed = JSON.parse(text) as unknown;
@@ -53,6 +59,34 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
   } catch {
     return {};
   }
+}
+
+/** Concatenate a body stream up to `limit` bytes; null once it would exceed the limit. */
+export async function readCapped(
+  stream: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<Uint8Array | null> {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 /**

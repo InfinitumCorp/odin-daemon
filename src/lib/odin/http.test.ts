@@ -104,3 +104,44 @@ test("oversized bodies are refused before parsing", async () => {
   const response = await handleDaemonRequest(request, "step", auth);
   assert.equal(response.status, 413);
 });
+
+test("a body over the cap is refused even without a declared length", async () => {
+  const { readCapped } = await import("./http.server.ts");
+  const chunk = new TextEncoder().encode("x".repeat(10 * 1024));
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(chunk);
+      controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  assert.equal(await readCapped(stream, 16 * 1024), null);
+  const small = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("{}"));
+      controller.close();
+    },
+  });
+  assert.equal(new TextDecoder().decode((await readCapped(small, 16 * 1024)) ?? new Uint8Array()), "{}");
+});
+
+test("an oversized chunked command body is refused with 413 and changes nothing", async () => {
+  const before = await picture("gallery");
+  const huge = JSON.stringify({ exercise: "gallery", steps: 1, pad: "x".repeat(20 * 1024) });
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(huge));
+      controller.close();
+    },
+  });
+  const request = new Request("https://odin.test/api/odin/step", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: stream,
+    duplex: "half",
+  } as RequestInit);
+  const response = await handleDaemonRequest(request, "step", auth);
+  assert.equal(response.status, 413);
+  const after = await picture("gallery");
+  assert.equal(after.tick, before.tick);
+});
