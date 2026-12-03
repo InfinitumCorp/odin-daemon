@@ -64,6 +64,7 @@ Set these with `npx wrangler secret put <NAME>` (or in the Cloudflare dashboard)
 | `CUMULUS_ID_ISSUER`                                          | no                           | Token issuer (`iss`). Defaults to `https://id.cumuluscloud.app/realms/cumulus`, the live realm.                                                                                                   |
 | `CUMULUS_ID_JWKS_URL`                                        | no                           | Public key set for token checks. Defaults to `<issuer>/protocol/openid-connect/certs` (the realm's keys, checked live: one ES256 key).                                                             |
 | `ODIN_AUDIENCE`                                              | no                           | Expected `aud` claim. Defaults to `odin-daemon`.                                                                                                                                                  |
+| `VITE_CUMULUS_CLIENT_ID`, `VITE_CUMULUS_ISSUER` | for browser sign-in | Public Cumulus ID client for the console (no secret). Without the client id the console has no sign-in buttons and stays read-only. The issuer defaults to the live realm. |
 
 ## Geo datasets
 

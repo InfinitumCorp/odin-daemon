@@ -4,7 +4,13 @@ import { geoRoutingPref } from "@/lib/geo/pref";
 import { MODULES, PROVENANCE } from "@/lib/odin/catalog";
 import { forecastFor } from "@/lib/odin/conjure";
 import { airframe } from "@/lib/odin/models/index";
-import { resetSim, stepSim } from "@/lib/odin/rpc";
+import { resetSim, stepSim, whoamiSim } from "@/lib/odin/rpc";
+import {
+  beginSignIn,
+  CUMULUS_CLIENT_ID,
+  finishSignInIfReturning,
+  signOutOfConsole,
+} from "./cumulus-signin";
 import type { Command, Role, ScenarioId, Trace, World } from "@/lib/odin/types";
 import { Button } from "@/components/ui/button";
 import { Plot } from "./plot";
@@ -24,6 +30,7 @@ function clock(tick: number): string {
 export function Console({ initial }: { initial: { world: World; trace: Trace } }) {
   const step = useServerFn(stepSim);
   const reset = useServerFn(resetSim);
+  const whoami = useServerFn(whoamiSim);
   const geoPref = useServerFn(geoRoutingPref);
   const [world, setWorld] = useState(initial.world);
   const [geoRouting, setGeoRouting] = useState(false);
@@ -32,7 +39,9 @@ export function Console({ initial }: { initial: { world: World; trace: Trace } }
   const [pace, setPace] = useState(4);
   const [whiteCell, setWhiteCell] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [role, setRole] = useState<Role>("commander");
+  // The role is what the server reports for this tab. The console never picks one.
+  const [role, setRole] = useState<Role>("observer");
+  const [signedIn, setSignedIn] = useState(false);
   const [tab, setTab] = useState<"log" | "coa" | "conjure" | "rpc" | "stack">("log");
   const [error, setError] = useState<string | null>(null);
   const roleRef = useRef(role);
@@ -92,6 +101,31 @@ export function Console({ initial }: { initial: { world: World; trace: Trace } }
       cancel = true;
     };
     // Read the saved toggle once. The server function identity is not a reason to reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const refreshRole = () =>
+    whoami()
+      .then((who) => {
+        setRole(who.role);
+        setSignedIn(who.signedIn);
+      })
+      .catch(() => {
+        setRole("observer");
+        setSignedIn(false);
+      });
+
+  useEffect(() => {
+    let cancel = false;
+    void finishSignInIfReturning()
+      .catch(() => false)
+      .finally(() => {
+        if (!cancel) void refreshRole();
+      });
+    return () => {
+      cancel = true;
+    };
+    // Runs once per load: the return from Cumulus ID is handled here, then the role is read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -175,11 +209,36 @@ export function Console({ initial }: { initial: { world: World; trace: Trace } }
               {scenario.label}
             </Button>
           ))}
-          {(["observer", "analyst", "commander"] as const).map((name) => (
-            <Button key={name} tone={role === name ? "ink" : "ghost"} onClick={() => setRole(name)}>
-              {name}
+          <span className="app-meta" aria-live="polite">
+            {signedIn ? `Signed in as ${role}` : "Observer, read only"}
+          </span>
+          {CUMULUS_CLIENT_ID && !signedIn && (
+            <>
+              <Button
+                tone="ghost"
+                onClick={() => void beginSignIn(false).catch((err: unknown) => setError(String(err)))}
+              >
+                Sign in with Cumulus ID
+              </Button>
+              <Button
+                tone="ghost"
+                onClick={() => void beginSignIn(true).catch((err: unknown) => setError(String(err)))}
+              >
+                Create a Cumulus ID
+              </Button>
+            </>
+          )}
+          {signedIn && (
+            <Button
+              tone="ghost"
+              onClick={() => {
+                signOutOfConsole();
+                void refreshRole();
+              }}
+            >
+              Sign out
             </Button>
-          ))}
+          )}
           <Button tone="ghost" onClick={() => setRunning((v) => !v)}>
             {running ? "Pause" : "Run"}
           </Button>

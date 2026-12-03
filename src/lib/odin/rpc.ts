@@ -1,4 +1,5 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createMiddleware, createServerFn } from "@tanstack/react-start";
+import { currentToken } from "./cumulus-session.ts";
 import { parseResetInput, parseStepInput, type ResetInput, type StepInput } from "./rpc-input.ts";
 import { checkRate, isolateLimits, type RequestClass } from "./rate-limit.ts";
 import type { Role, ScenarioId, Trace, World } from "./types.ts";
@@ -27,6 +28,19 @@ async function actorFromRequest(
   return { role: identity.role, subject: identity.subject };
 }
 
+/**
+ * Sends the signed-in tab's Cumulus ID token as `Authorization: Bearer` on every
+ * console call. Only the browser has the token; the server verifies it and
+ * decides the role. With no token the call goes out anonymous (observer).
+ */
+const attachCumulusToken = createMiddleware({ type: "function" }).client(async ({ next }) => {
+  const token =
+    typeof window === "undefined"
+      ? null
+      : currentToken(window.sessionStorage, Math.floor(Date.now() / 1000));
+  return next(token ? { headers: { authorization: `Bearer ${token}` } } : {});
+});
+
 /** Refuse a bad input before the handler runs: an error here changes nothing. */
 function checked<T>(parsed: { ok: true; value: T } | { ok: false; error: string }): T {
   if (!parsed.ok) throw new Error(parsed.error);
@@ -34,6 +48,7 @@ function checked<T>(parsed: { ok: true; value: T } | { ok: false; error: string 
 }
 
 export const bootstrapSim = createServerFn({ method: "POST" })
+  .middleware([attachCumulusToken])
   .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole): ResetInput =>
     checked(parseResetInput(data)),
   )
@@ -58,6 +73,7 @@ export const bootstrapSim = createServerFn({ method: "POST" })
   });
 
 export const resetSim = createServerFn({ method: "POST" })
+  .middleware([attachCumulusToken])
   .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole): ResetInput =>
     checked(parseResetInput(data)),
   )
@@ -79,6 +95,7 @@ export const resetSim = createServerFn({ method: "POST" })
   });
 
 export const stepSim = createServerFn({ method: "POST" })
+  .middleware([attachCumulusToken])
   .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown } & ClientRole): StepInput =>
     checked(parseStepInput(data)),
   )
@@ -97,4 +114,12 @@ export const stepSim = createServerFn({ method: "POST" })
         bytesOut: JSON.stringify(world).length,
       }),
     };
+  });
+
+/** Who the server thinks the caller is. The console shows this, never a role it chose itself. */
+export const whoamiSim = createServerFn({ method: "GET" })
+  .middleware([attachCumulusToken])
+  .handler(async (): Promise<{ role: Role; signedIn: boolean }> => {
+    const actor = await actorFromRequest("read");
+    return { role: actor.role, signedIn: actor.subject !== null };
   });
