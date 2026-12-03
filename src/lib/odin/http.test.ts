@@ -268,3 +268,67 @@ test("the audit route reports a windowed trail as verified and truncated", async
   assert.equal(body.truncated, true);
   assert.equal(body.chainVerified, true);
 });
+
+test("every response is uncacheable and varies on the token", async () => {
+  const response = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/picture?exercise=hearth"),
+    "picture",
+    auth,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("vary"), "Authorization");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("an unknown exercise on the picture or audit is refused with 400, not replaced by hearth", async () => {
+  const picturePath = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/picture?exercise=hearthh"),
+    "picture",
+    auth,
+  );
+  assert.equal(picturePath.status, 400);
+  const audit = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/audit?exercise=nope"),
+    "audit",
+    auth,
+  );
+  assert.equal(audit.status, 400);
+});
+
+test("an unknown exercise on step is refused with 400 and advances nothing", async () => {
+  const before = await picture("hearth");
+  const response = await handleDaemonRequest(
+    post("step", { exercise: "hearthh", steps: 3 }),
+    "step",
+    auth,
+  );
+  assert.equal(response.status, 400);
+  const after = await picture("hearth");
+  assert.equal(after.tick, before.tick);
+});
+
+test("a commander reset of an unknown scenario is refused and does not reset hearth", async () => {
+  await resetExercise("hearth", 31, { role: "commander", subject: "setup" });
+  const before = await picture("hearth");
+  const token = await tokenFor("cid_cmd_http");
+  const response = await handleDaemonRequest(
+    post("reset", { scenario: "hrbor", seed: 9 }, token),
+    "reset",
+    auth,
+  );
+  assert.equal(response.status, 400);
+  const after = await picture("hearth");
+  assert.equal(after.seed, before.seed);
+});
+
+test("an absent exercise still means the default hearth exercise", async () => {
+  const response = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/picture"),
+    "picture",
+    auth,
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as { exercise: string };
+  assert.equal(body.exercise, "hearth");
+});

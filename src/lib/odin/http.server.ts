@@ -1,8 +1,9 @@
 import { currentGeoNote, peerFromRequest } from "../geo/hook.server.ts";
 import type { GeoNote } from "../geo/hook.ts";
 import { type AuthOptions, identityFromRequest } from "./identity.server.ts";
+import type { ScenarioId } from "./types.ts";
 import {
-  asScenario,
+  isScenario,
   NOT_SAVED_MESSAGE,
   health,
   picture,
@@ -14,9 +15,31 @@ import { commandsOf } from "./commands.ts";
 import type { Role } from "./types.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
+const UNKNOWN_EXERCISE = "Unknown exercise. Use hearth, harbor or gallery.";
 
+/**
+ * Every response carries the caller's role, so none may be stored by a shared
+ * cache and served to someone with a different token. `Vary` makes that explicit.
+ */
 function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status });
+  return Response.json(body, {
+    status,
+    headers: {
+      "cache-control": "no-store",
+      vary: "Authorization",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+/**
+ * An exercise named in a request must be one the server knows. A typo used to
+ * fall back silently to `hearth`, so a reset could wipe the wrong exercise.
+ * Absent or empty means "use the default"; anything else must be a known id.
+ */
+function requestedScenario(value: unknown, fallback: ScenarioId): ScenarioId | null {
+  if (value === undefined || value === null || value === "") return fallback;
+  return isScenario(value) ? value : null;
 }
 
 type BodyResult = { body: Record<string, unknown> } | { status: 400 | 413 };
@@ -106,14 +129,16 @@ export async function handleDaemonRequest(
       return send({ ...(await health()) });
     }
     if (request.method === "GET" && path === "picture") {
-      const exercise = asScenario(url.searchParams.get("exercise"));
+      const exercise = requestedScenario(url.searchParams.get("exercise"), "hearth");
+      if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       const world = await picture(exercise);
       return send({ ok: true, role: actor.role, signedIn, exercise, world });
     }
     if (request.method === "GET" && path === "audit") {
       const { auditTrail } = await import("./audit.server.ts");
       const { verifyAuditChain } = await import("./audit.ts");
-      const exercise = asScenario(url.searchParams.get("exercise"));
+      const exercise = requestedScenario(url.searchParams.get("exercise"), "hearth");
+      if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       const entries = await auditTrail(exercise, actor);
       const chainVerified = await verifyAuditChain(entries);
       // The trail is the newest window. `truncated` means older entries exist and were not returned.
@@ -139,13 +164,15 @@ export async function handleDaemonRequest(
     const body = read.body;
 
     if (path === "step") {
-      const exercise = asScenario(body.exercise);
+      const exercise = requestedScenario(body.exercise, "hearth");
+      if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       const steps = Number.isFinite(body.steps) ? Math.floor(body.steps as number) : 1;
       const world = await stepExercise(exercise, actor, steps, commandsOf(body.commands));
       return send({ ok: true, role: actor.role, signedIn, exercise, world });
     }
     if (path === "reset") {
-      const scenario = asScenario(body.scenario ?? body.exercise);
+      const scenario = requestedScenario(body.scenario ?? body.exercise, "hearth");
+      if (!scenario) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       const seed = Number.isFinite(body.seed) ? Math.floor(body.seed as number) : 1107;
       const world = await resetExercise(scenario, seed, actor);
       return send({ ok: true, role: actor.role, signedIn, exercise: scenario, world });

@@ -25,6 +25,10 @@ export function asRole(value: unknown): Role {
   return "observer";
 }
 
+export function isScenario(value: unknown): value is ScenarioId {
+  return typeof value === "string" && SCENARIOS.has(value as ScenarioId);
+}
+
 export function asScenario(value: unknown): ScenarioId {
   if (value === "harbor" || value === "gallery" || value === "hearth") return value;
   return "hearth";
