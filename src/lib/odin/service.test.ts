@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { picture, resetExercise, stepExercise } from "./service.server.ts";
+import { resetAuditMemory, auditTrail } from "./audit.server.ts";
+import { verifyAuditChain } from "./audit.ts";
+import { picture, resetExercise, stepExercise, type Actor } from "./service.server.ts";
+
+const COMMANDER: Actor = { role: "commander", subject: "test-commander" };
+const OBSERVER: Actor = { role: "observer", subject: null };
+const ANALYST: Actor = { role: "analyst", subject: "test-analyst" };
 
 test("the server keeps the picture across steps", async () => {
-  await resetExercise("gallery", 9, "commander");
-  const first = await stepExercise("gallery", "observer", 1, []);
-  const second = await stepExercise("gallery", "analyst", 2, []);
+  await resetExercise("gallery", 9, COMMANDER);
+  const first = await stepExercise("gallery", OBSERVER, 1, []);
+  const second = await stepExercise("gallery", ANALYST, 2, []);
   assert.equal(second.tick, first.tick + 2);
   const joined = await picture("gallery");
   assert.equal(joined.tick, second.tick);
@@ -13,11 +19,70 @@ test("the server keeps the picture across steps", async () => {
 });
 
 test("an observer cannot approve a shot", async () => {
-  const world = await resetExercise("harbor", 4, "commander");
+  const world = await resetExercise("harbor", 4, COMMANDER);
   await assert.rejects(
-    () => stepExercise("harbor", "observer", 1, [{ type: "approve", engagementId: "nope" }]),
+    () => stepExercise("harbor", OBSERVER, 1, [{ type: "approve", engagementId: "nope" }]),
     /Commander clearance/,
   );
   const still = await picture("harbor");
   assert.equal(still.tick, world.tick);
+});
+
+test("an analyst cannot change ROE or launch", async () => {
+  await resetExercise("hearth", 5, COMMANDER);
+  for (const command of [
+    { type: "roe", roe: "TIGHT" } as const,
+    { type: "launch", assetId: "x" } as const,
+    { type: "adopt", coaId: "shadow" } as const,
+  ]) {
+    await assert.rejects(() => stepExercise("hearth", ANALYST, 1, [command]), /Commander clearance/);
+  }
+});
+
+test("an observer cannot reset the exercise", async () => {
+  await assert.rejects(() => resetExercise("hearth", 77, OBSERVER), /Commander clearance/);
+});
+
+test("a refused gated command leaves an audit entry and changes nothing", async () => {
+  resetAuditMemory();
+  await resetExercise("gallery", 12, COMMANDER);
+  const before = await picture("gallery");
+  await assert.rejects(() =>
+    stepExercise("gallery", { role: "observer", subject: null }, 1, [{ type: "roe", roe: "TIGHT" }]),
+  );
+  const after = await picture("gallery");
+  assert.equal(after.tick, before.tick);
+  assert.equal(after.roe, before.roe);
+  const trail = await auditTrail("gallery", COMMANDER);
+  const denied = trail.filter((e) => e.outcome === "denied");
+  assert.equal(denied.length, 1);
+  assert.equal(denied[0].action, "roe");
+  assert.equal(denied[0].role, "observer");
+});
+
+test("accepted gated commands are audited with the commander's subject", async () => {
+  resetAuditMemory();
+  await resetExercise("harbor", 3, COMMANDER);
+  await stepExercise("harbor", COMMANDER, 1, [{ type: "roe", roe: "HOLD" }]);
+  const trail = await auditTrail("harbor", COMMANDER);
+  const accepted = trail.filter((e) => e.outcome === "accepted");
+  assert.ok(accepted.some((e) => e.action === "roe" && e.subject === "test-commander"));
+  assert.equal(await verifyAuditChain(trail), true);
+});
+
+test("the audit trail is commander-only", async () => {
+  await assert.rejects(() => auditTrail("hearth", OBSERVER), /Commander clearance/);
+  await assert.rejects(() => auditTrail("hearth", ANALYST), /Commander clearance/);
+});
+
+test("a tampered audit entry breaks the chain", async () => {
+  resetAuditMemory();
+  await resetExercise("hearth", 8, COMMANDER);
+  await stepExercise("hearth", COMMANDER, 1, [{ type: "roe", roe: "TIGHT" }]);
+  await stepExercise("hearth", COMMANDER, 1, [{ type: "roe", roe: "HOLD" }]);
+  const trail = await auditTrail("hearth", COMMANDER);
+  assert.equal(await verifyAuditChain(trail), true);
+  const forged = trail.map((e) => ({ ...e }));
+  forged[0].subject = "someone-else";
+  assert.equal(await verifyAuditChain(forged), false);
 });

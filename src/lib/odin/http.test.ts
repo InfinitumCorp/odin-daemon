@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import type { AuthOptions } from "./identity.server.ts";
+import { parseSubjectList, type CumulusConfig } from "./identity.ts";
+import { handleDaemonRequest } from "./http.server.ts";
+import { picture, resetExercise } from "./service.server.ts";
+
+const ISSUER = "https://id.cumuluscloud.app";
+const AUDIENCE = "odin-daemon";
+const pair = await generateKeyPair("EdDSA", { crv: "Ed25519", extractable: true });
+const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), alg: "EdDSA" }] });
+const config: CumulusConfig = {
+  issuer: ISSUER,
+  audience: AUDIENCE,
+  commanders: parseSubjectList("cid_cmd_http"),
+  analysts: new Set(),
+};
+const auth: AuthOptions = { config, keys };
+
+async function tokenFor(sub: string): Promise<string> {
+  return new SignJWT({})
+    .setProtectedHeader({ alg: "EdDSA" })
+    .setIssuer(ISSUER)
+    .setAudience(AUDIENCE)
+    .setSubject(sub)
+    .setIssuedAt()
+    .setExpirationTime("10m")
+    .sign(pair.privateKey);
+}
+
+function post(path: string, body: unknown, token?: string): Request {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  return new Request(`https://odin.test/api/odin/${path}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+const ROE_TIGHT = [{ type: "roe", roe: "TIGHT" }];
+
+test("a role in the body is ignored: anonymous callers stay observers", async () => {
+  await resetExercise("hearth", 21, { role: "commander", subject: "setup" });
+  const before = await picture("hearth");
+  const response = await handleDaemonRequest(
+    post("step", { exercise: "hearth", role: "commander", steps: 1, commands: ROE_TIGHT }),
+    "step",
+    auth,
+  );
+  assert.equal(response.status, 403);
+  const body = (await response.json()) as { ok: boolean; role: string };
+  assert.equal(body.ok, false);
+  assert.equal(body.role, "observer");
+  const after = await picture("hearth");
+  assert.equal(after.roe, before.roe);
+  assert.equal(after.tick, before.tick);
+});
+
+test("a role in the query string is ignored on the picture", async () => {
+  const request = new Request("https://odin.test/api/odin/picture?exercise=hearth&role=commander");
+  const response = await handleDaemonRequest(request, "picture", auth);
+  const body = (await response.json()) as { role: string; signedIn: boolean };
+  assert.equal(body.role, "observer");
+  assert.equal(body.signedIn, false);
+});
+
+test("a verified commander token can issue gated commands", async () => {
+  await resetExercise("harbor", 22, { role: "commander", subject: "setup" });
+  const token = await tokenFor("cid_cmd_http");
+  const response = await handleDaemonRequest(
+    post("step", { exercise: "harbor", steps: 1, commands: ROE_TIGHT }, token),
+    "step",
+    auth,
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as { role: string; signedIn: boolean; world: { roe: string } };
+  assert.equal(body.role, "commander");
+  assert.equal(body.signedIn, true);
+  assert.equal(body.world.roe, "TIGHT");
+  await resetExercise("harbor", 22, { role: "commander", subject: "setup" });
+});
+
+test("a signed-in person who is not on the allowlist cannot reset", async () => {
+  const token = await tokenFor("cid_visitor");
+  const response = await handleDaemonRequest(
+    post("reset", { scenario: "gallery", seed: 5, role: "commander" }, token),
+    "reset",
+    auth,
+  );
+  assert.equal(response.status, 403);
+  const body = (await response.json()) as { role: string };
+  assert.equal(body.role, "observer");
+});
+
+test("oversized bodies are refused before parsing", async () => {
+  const big = "x".repeat(20 * 1024);
+  const request = new Request("https://odin.test/api/odin/step", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ exercise: "hearth", note: big }),
+  });
+  const response = await handleDaemonRequest(request, "step", auth);
+  assert.equal(response.status, 413);
+});

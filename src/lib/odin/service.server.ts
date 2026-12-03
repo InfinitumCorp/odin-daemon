@@ -1,3 +1,4 @@
+import { recordAudit } from "./audit.server.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps } from "./step.ts";
 import type { Command, ScenarioId, World } from "./types.ts";
@@ -38,10 +39,63 @@ function gated(command: Command): boolean {
   );
 }
 
-function assertClearance(role: Role, commands: Command[]): void {
-  if (role === "commander") return;
+/** Who acted. `role` is decided by identity.ts from a verified token, never by the request body. */
+export interface Actor {
+  role: Role;
+  subject: string | null;
+}
+
+const DENIED = "Commander clearance required. The picture was not changed.";
+
+async function assertClearance(
+  id: ScenarioId,
+  actor: Actor,
+  tick: number,
+  commands: Command[],
+): Promise<void> {
+  if (actor.role === "commander") return;
   if (commands.some(gated)) {
-    throw new Error("Commander clearance required. The picture was not changed.");
+    await recordAudit({
+      exercise: id,
+      subject: actor.subject,
+      role: actor.role,
+      action: commands.find(gated)?.type ?? "command",
+      outcome: "denied",
+      tick,
+      detail: "gated command refused for role",
+      at: new Date().toISOString(),
+    });
+    throw new Error(DENIED);
+  }
+}
+
+/** One audit entry per gated command, written before the engine sees it. */
+async function auditCommands(
+  id: ScenarioId,
+  actor: Actor,
+  tick: number,
+  commands: Command[],
+): Promise<void> {
+  for (const command of commands) {
+    if (!gated(command)) continue;
+    const target =
+      command.type === "approve" || command.type === "deny"
+        ? command.engagementId
+        : command.type === "launch"
+          ? command.assetId
+          : command.type === "adopt"
+            ? command.coaId
+            : command.roe;
+    await recordAudit({
+      exercise: id,
+      subject: actor.subject,
+      role: actor.role,
+      action: command.type,
+      outcome: "accepted",
+      tick,
+      detail: String(target),
+      at: new Date().toISOString(),
+    });
   }
 }
 
@@ -116,11 +170,13 @@ export async function picture(id: string): Promise<World> {
   return enqueue(slot, async () => structuredClone(slot.world));
 }
 
-export async function stepExercise(id: string, role: Role, steps: number, commands: Command[]): Promise<World> {
-  assertClearance(role, commands);
+export async function stepExercise(id: string, actor: Actor, steps: number, commands: Command[]): Promise<World> {
+  const scenario = asScenario(id);
   const slot = await slotFor(id);
+  await assertClearance(scenario, actor, slot.world.tick, commands);
   const n = Math.max(1, Math.min(12, Math.floor(steps)));
   return enqueue(slot, async () => {
+    await auditCommands(scenario, actor, slot.world.tick, commands);
     const next = runSteps(slot.world, n, commands);
     slot.world = next;
     if (commands.length > 0 || next.tick % 5 === 0) await writeDb(id, next);
@@ -128,11 +184,33 @@ export async function stepExercise(id: string, role: Role, steps: number, comman
   });
 }
 
-export async function resetExercise(scenario: ScenarioId, seed: number, role: Role): Promise<World> {
-  if (role !== "commander") throw new Error("Commander clearance required. The picture was not changed.");
+export async function resetExercise(scenario: ScenarioId, seed: number, actor: Actor): Promise<World> {
   const world = makeScenario(scenario, seed);
   const slot = slots().get(scenario) ?? { world, chain: Promise.resolve() };
   slots().set(scenario, slot);
+  if (actor.role !== "commander") {
+    await recordAudit({
+      exercise: scenario,
+      subject: actor.subject,
+      role: actor.role,
+      action: "reset",
+      outcome: "denied",
+      tick: slot.world.tick,
+      detail: `seed ${seed}`,
+      at: new Date().toISOString(),
+    });
+    throw new Error(DENIED);
+  }
+  await recordAudit({
+    exercise: scenario,
+    subject: actor.subject,
+    role: actor.role,
+    action: "reset",
+    outcome: "accepted",
+    tick: slot.world.tick,
+    detail: `seed ${seed}`,
+    at: new Date().toISOString(),
+  });
   return enqueue(slot, async () => {
     slot.world = world;
     await writeDb(scenario, world);

@@ -1,9 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { Command, Roe, Role, ScenarioId, Trace, World } from "./types.ts";
 
-function asRole(value: unknown): Role {
-  if (value === "observer" || value === "analyst" || value === "commander") return value;
-  return "commander";
+/** The `role` field is accepted for old callers and ignored. Identity decides the role. */
+interface ClientRole {
+  role?: Role;
 }
 
 function asCommands(value: unknown): Command[] {
@@ -25,19 +25,30 @@ function asCommands(value: unknown): Command[] {
   return out;
 }
 
+/** Resolve the caller from the live request. Anonymous callers are observers. */
+async function actorFromRequest(): Promise<{ role: Role; subject: string | null }> {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const { identityFromRequest } = await import("./identity.server.ts");
+  const identity = await identityFromRequest(getRequest());
+  return { role: identity.role, subject: identity.subject };
+}
+
+function scenarioOf(value: unknown): ScenarioId {
+  return value === "harbor" || value === "gallery" ? value : "hearth";
+}
+
 export const bootstrapSim = createServerFn({ method: "POST" })
-  .validator((data: { scenario?: ScenarioId; seed?: number; role?: Role }) => {
-    const scenario: ScenarioId =
-      data?.scenario === "harbor" || data?.scenario === "gallery" ? data.scenario : "hearth";
+  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole) => {
     const seed = Number.isFinite(data?.seed) ? Math.floor(data!.seed as number) : 1107;
-    return { scenario, seed, role: asRole(data?.role) };
+    return { scenario: scenarioOf(data?.scenario), seed };
   })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { picture, resetExercise } = await import("./service.server.ts");
+    const actor = await actorFromRequest();
     const world =
-      data.role === "commander" && data.seed !== 1107
-        ? await resetExercise(data.scenario, data.seed, data.role)
+      actor.role === "commander" && data.seed !== 1107
+        ? await resetExercise(data.scenario, data.seed, actor)
         : await picture(data.scenario);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {
@@ -52,16 +63,15 @@ export const bootstrapSim = createServerFn({ method: "POST" })
   });
 
 export const resetSim = createServerFn({ method: "POST" })
-  .validator((data: { scenario?: ScenarioId; seed?: number; role?: Role }) => {
-    const scenario: ScenarioId =
-      data?.scenario === "harbor" || data?.scenario === "gallery" ? data.scenario : "hearth";
+  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole) => {
     const seed = Number.isFinite(data?.seed) ? Math.floor(data!.seed as number) : 1107;
-    return { scenario, seed, role: asRole(data?.role) };
+    return { scenario: scenarioOf(data?.scenario), seed };
   })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { resetExercise } = await import("./service.server.ts");
-    const world = await resetExercise(data.scenario, data.seed, data.role);
+    const actor = await actorFromRequest();
+    const world = await resetExercise(data.scenario, data.seed, actor);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {
       world,
@@ -75,16 +85,15 @@ export const resetSim = createServerFn({ method: "POST" })
   });
 
 export const stepSim = createServerFn({ method: "POST" })
-  .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown; role?: Role }) => {
-    const exercise: ScenarioId =
-      data?.exercise === "harbor" || data?.exercise === "gallery" ? data.exercise : "hearth";
+  .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown } & ClientRole) => {
     const steps = Math.max(1, Math.min(12, Math.floor(data?.steps ?? 1)));
-    return { exercise, steps, commands: asCommands(data?.commands), role: asRole(data?.role) };
+    return { exercise: scenarioOf(data?.exercise), steps, commands: asCommands(data?.commands) };
   })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { stepExercise } = await import("./service.server.ts");
-    const world = await stepExercise(data.exercise, data.role, data.steps, data.commands);
+    const actor = await actorFromRequest();
+    const world = await stepExercise(data.exercise, actor, data.steps, data.commands);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {
       world,
