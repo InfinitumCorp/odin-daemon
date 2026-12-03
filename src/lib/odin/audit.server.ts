@@ -146,22 +146,53 @@ export async function recordAudit(input: AuditInput): Promise<AuditEntry> {
   return run;
 }
 
-/** Newest-last trail for an exercise. Commander only: entries name people. */
-export async function auditTrail(exercise: ScenarioId, actor: Actor): Promise<AuditEntry[]> {
+/** Which window of the trail to return. `before` is an exclusive sequence number. */
+export interface TrailPage {
+  /** Return only entries with a sequence number below this one. Omit for the newest. */
+  before?: number;
+  /** Entries to return, 1 to AUDIT_MEMORY_LIMIT. Omit for the maximum. */
+  limit?: number;
+}
+
+/**
+ * Newest-last window of an exercise's trail. Commander only: entries name people.
+ * The newest window is the default; `before` walks back to older entries. In
+ * memory only the newest AUDIT_MEMORY_LIMIT entries are kept, so older pages
+ * are empty there.
+ */
+export async function auditTrail(
+  exercise: ScenarioId,
+  actor: Actor,
+  page: TrailPage = {},
+): Promise<AuditEntry[]> {
   if (actor.role !== "commander") {
     throw new Error("Commander clearance required. The trail was not returned.");
   }
+  const limit = clampLimit(page.limit);
+  const before = page.before;
   if (canPersist()) {
     const { getSql } = await import("../db.ts");
     const sql = await getSql();
-    const rows = await sql.query<AuditEntry>(
-      `select seq, at, exercise, subject, role, action, outcome, tick, detail, prev, hash
-         from odin_daemon.odin_audit where exercise = $1 order by seq desc limit $2`,
-      [exercise, AUDIT_MEMORY_LIMIT],
-    );
+    const columns = `select seq, at, exercise, subject, role, action, outcome, tick, detail, prev, hash
+         from odin_daemon.odin_audit where exercise = $1`;
+    const rows =
+      before === undefined
+        ? await sql.query<AuditEntry>(`${columns} order by seq desc limit $2`, [exercise, limit])
+        : await sql.query<AuditEntry>(`${columns} and seq < $2 order by seq desc limit $3`, [
+            exercise,
+            before,
+            limit,
+          ]);
     return rows.map((r) => ({ ...r, seq: Number(r.seq), tick: Number(r.tick) })).reverse();
   }
-  return [...(state().memory.get(exercise) ?? [])];
+  const all = state().memory.get(exercise) ?? [];
+  const eligible = before === undefined ? all : all.filter((entry) => entry.seq < before);
+  return eligible.slice(-limit).map((entry) => ({ ...entry }));
+}
+
+function clampLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) return AUDIT_MEMORY_LIMIT;
+  return Math.max(1, Math.min(AUDIT_MEMORY_LIMIT, Math.floor(limit)));
 }
 
 /** Test seam: forget the in-memory chain. */

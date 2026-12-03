@@ -329,6 +329,59 @@ test("the audit route reports a windowed trail as verified and truncated", async
   assert.equal(body.chainVerified, true);
 });
 
+test("the audit route pages back through older windows with no gaps, each one verified", async () => {
+  const { resetAuditMemory } = await import("./audit.server.ts");
+  resetAuditMemory();
+  await resetExercise("harbor", 83, { role: "commander", subject: "setup" });
+  const token = await tokenFor("cid_cmd_http");
+  for (let i = 0; i < 120; i += 1) {
+    await handleDaemonRequest(
+      post("step", { exercise: "harbor", steps: 1, commands: ROE_TIGHT }, token),
+      "step",
+      auth,
+    );
+  }
+  const read = async (query: string) => {
+    const response = await handleDaemonRequest(
+      new Request(`https://odin.test/api/odin/audit?exercise=harbor&${query}`, {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      "audit",
+      auth,
+    );
+    return { status: response.status, body: (await response.json()) as Record<string, any> };
+  };
+  const newest = await read("limit=50");
+  assert.equal(newest.status, 200);
+  assert.equal(newest.body.entries.length, 50);
+  assert.equal(newest.body.chainVerified, true);
+  assert.equal(newest.body.truncated, true);
+  assert.equal(newest.body.nextBefore, newest.body.entries[0].seq);
+
+  const older = await read(`limit=50&before=${newest.body.nextBefore}`);
+  assert.equal(older.body.entries.length, 50);
+  assert.equal(older.body.chainVerified, true);
+  assert.equal(older.body.entries.at(-1).seq, newest.body.nextBefore - 1);
+  assert.equal(older.body.nextBefore, older.body.entries[0].seq);
+
+  const seqs = [...older.body.entries, ...newest.body.entries].map((e: { seq: number }) => e.seq);
+  for (let i = 1; i < seqs.length; i += 1) assert.equal(seqs[i], seqs[i - 1] + 1);
+});
+
+test("the audit route refuses a malformed page with 400 and changes nothing", async () => {
+  const token = await tokenFor("cid_cmd_http");
+  for (const query of ["before=0", "before=abc", "before=-3", "limit=0", "limit=201", "limit=2.5"]) {
+    const response = await handleDaemonRequest(
+      new Request(`https://odin.test/api/odin/audit?exercise=harbor&${query}`, {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      "audit",
+      auth,
+    );
+    assert.equal(response.status, 400, query);
+  }
+});
+
 test("every response is uncacheable and varies on the token", async () => {
   const response = await handleDaemonRequest(
     new Request("https://odin.test/api/odin/picture?exercise=hearth"),

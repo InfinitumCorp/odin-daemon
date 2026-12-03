@@ -17,11 +17,11 @@ The server owns the picture. The client sends a role and commands, never a world
 | GET    | `/api/odin/picture?exercise=hearth&role=observer` |                                           |
 | POST   | `/api/odin/step`                                  | `{ exercise, role, steps, commands }`     |
 | POST   | `/api/odin/reset`                                 | `{ scenario, seed }` commander only       |
-| GET    | `/api/odin/audit?exercise=hearth`                 | commander only; `chainVerified`, `truncated` (newest 200 entries) |
+| GET    | `/api/odin/audit?exercise=hearth&before=<seq>&limit=<n>` | commander only; `chainVerified`, `truncated`, `nextBefore` (newest 200 entries by default; `before` walks back, `limit` is 1 to 200) |
 
 Observer and analyst can watch the clock. Approve, deny, ROE, launch, and adopt require commander.
 
-Status codes: `400` for a body that is not a JSON object, an unknown `exercise` (`hearth`, `harbor`, `gallery`; an absent one means `hearth`), or more than 8 `commands` in one request (refused whole, so nothing is applied or recorded; split the batch), `403` for a gated command or audit read without commander clearance, `413` for a body over 16 KiB, `503` when a configured database refuses a save or cannot read the stored picture (the picture did not change, so retry), and `500` for anything else (no internal detail is returned).
+Status codes: `400` for a body that is not a JSON object, an unknown `exercise` (`hearth`, `harbor`, `gallery`; an absent one means `hearth`), an audit `before` that is not a sequence number above 0 or a `limit` outside 1 to 200, or more than 8 `commands` in one request (refused whole, so nothing is applied or recorded; split the batch), `403` for a gated command or audit read without commander clearance, `413` for a body over 16 KiB, `503` when a configured database refuses a save or cannot read the stored picture (the picture did not change, so retry), and `500` for anything else (no internal detail is returned).
 
 ### Who is calling
 

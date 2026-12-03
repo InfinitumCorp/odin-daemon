@@ -13,6 +13,7 @@ import {
   type Actor,
 } from "./service.server.ts";
 import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
+import { AUDIT_MEMORY_LIMIT } from "./audit.ts";
 import type { Role } from "./types.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -41,6 +42,29 @@ function json(body: unknown, status = 200): Response {
 function requestedScenario(value: unknown, fallback: ScenarioId): ScenarioId | null {
   if (value === undefined || value === null || value === "") return fallback;
   return isScenario(value) ? value : null;
+}
+
+const BAD_AUDIT_PAGE =
+  "`before` must be a sequence number above 0 and `limit` a whole number from 1 to 200.";
+
+/**
+ * Paging for the audit trail. `before` is an exclusive sequence number and
+ * `limit` is 1 to AUDIT_MEMORY_LIMIT. Absent values mean the newest window at
+ * full size. Anything else is refused, so a typo cannot silently change the window.
+ */
+export function auditPage(url: URL): { before?: number; limit?: number } | null {
+  const page: { before?: number; limit?: number } = {};
+  const before = url.searchParams.get("before");
+  if (before !== null) {
+    if (!/^[1-9]\d{0,15}$/.test(before)) return null;
+    page.before = Number(before);
+  }
+  const limit = url.searchParams.get("limit");
+  if (limit !== null) {
+    if (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > AUDIT_MEMORY_LIMIT) return null;
+    page.limit = Number(limit);
+  }
+  return page;
 }
 
 type BodyResult = { body: Record<string, unknown> } | { status: 400 | 413 };
@@ -140,10 +164,14 @@ export async function handleDaemonRequest(
       const { verifyAuditChain } = await import("./audit.ts");
       const exercise = requestedScenario(url.searchParams.get("exercise"), "hearth");
       if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
-      const entries = await auditTrail(exercise, actor);
+      const page = auditPage(url);
+      if (!page) return send({ ok: false, error: BAD_AUDIT_PAGE }, 400);
+      const entries = await auditTrail(exercise, actor, page);
       const chainVerified = await verifyAuditChain(entries);
-      // The trail is the newest window. `truncated` means older entries exist and were not returned.
-      const truncated = (entries[0]?.seq ?? 1) > 1;
+      // `truncated` means older entries exist below this window. `nextBefore` is the
+      // value to pass as `before` to read the next older window.
+      const oldest = entries[0]?.seq ?? 1;
+      const truncated = oldest > 1;
       return send({
         ok: true,
         role: actor.role,
@@ -151,6 +179,7 @@ export async function handleDaemonRequest(
         exercise,
         chainVerified,
         truncated,
+        nextBefore: truncated ? oldest : null,
         entries,
       });
     }
