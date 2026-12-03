@@ -26,8 +26,9 @@ export type GateJwks = { keys: JWK[] };
 
 export type JwksFetch = (url: string) => Promise<GateJwks | null>;
 
+/** Off unless `VITE_AUTH_ENABLED` is exactly `"true"` (see `client.ts`). */
 export function gateIdentityEnabled(): boolean {
-  return env("VITE_AUTH_ENABLED") !== "false";
+  return env("VITE_AUTH_ENABLED") === "true";
 }
 
 export function gateTokenAudience(): string {

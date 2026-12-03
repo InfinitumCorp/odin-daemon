@@ -64,7 +64,7 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Supabase migrations not applied.** `20261203000000_odin_audit.sql` (with the append-only triggers) is written, not pushed to any project. Apply it with `npm run db:push` after review.
 
 - **Template script tests run on the explicit list that passes on a clean checkout (3 Dec 2026, CI fix).** `npm test` used the glob `scripts/**/*.test.mjs`, which ran zero script tests on Windows and failed 26 cases on the Linux runner. Five files depend on the Grok App Builder sandbox, which is gitignored and absent from a clean checkout: `scripts/brand-check.test.mjs` (reads `.grok/skills/og`), `scripts/grok-pwa-plugin.test.mjs` (platform injector fixtures), `scripts/check-auth-invariant.test.mjs` (reads `.grok/app-env.json`), `scripts/with-app-env.test.mjs` (reads `.grok/app-env.json`, and one case needs symlink rights on Windows), and `scripts/write-atomic.test.mjs` (scans `.grok/skills/og/references`). They are excluded from `npm test` and should be run in the Grok sandbox where `.grok/` exists. The other six script test files and all 175 product tests run in `npm test`.
-- **Auth default is on when `VITE_AUTH_ENABLED` is unset (3 Dec 2026, finding, not changed).** `src/lib/auth/client.ts`, `gate-identity.server.ts` and `scripts/check-auth-invariant.mjs` treat an absent value as enabled (`!== "false"`). The README says Better Auth is off by default. On a clean build with no `.grok/app-env.json`, the Grok sign-in path turns on and the client shows sign-in UI. The shipped sandbox file sets it to `false`, so the tests that encode this behaviour only pass there. The fix is a decision: change the default to off, or commit an explicit build-time setting for this product. Queued for William.
+- **Sign-in is off unless `VITE_AUTH_ENABLED` is exactly `"true"` (3 Dec 2026, fix).** The Grok/Better Auth path used to turn on whenever the variable was unset, and on a clean checkout the server fell back to the sandbox preview client, so a second sign-in path was live. `client.ts`, `gate-identity.server.ts`, `server.ts` and `check-auth-invariant.mjs` now share one rule: on only for `"true"`. `gate-identity.test.ts` pins the default and opts its header-verification cases in explicitly. The Grok path itself is still in the tree (see "Existing `src/lib/auth/`" above).
 
 ## Not started
 
@@ -79,7 +79,7 @@ Release notes are in `RELEASE-NOTES.md`.
 **Verified on this branch (local, Windows, Node 22 via the worktree's node_modules):**
 - `npm run typecheck`: pass.
 - `npm run lint`: pass.
-- `npm test`: 175 of 175 pass.
+- `npm test`: 186 of 186 product tests and 90 of 90 script tests pass.
 - `npm run build`: pass (Worker bundle and static assets generated).
 - `npm audit --omit=dev`: 0 vulnerabilities.
 

@@ -29,7 +29,8 @@ function appEnvFetch(env) {
 test("the flag predicate matches src/lib/auth", () => {
   assert.equal(authEnabledFromEnvValue("false"), false);
   assert.equal(authEnabledFromEnvValue("true"), true);
-  assert.equal(authEnabledFromEnvValue(undefined), true);
+  assert.equal(authEnabledFromEnvValue(undefined), false);
+  assert.equal(authEnabledFromEnvValue("TRUE"), false);
 });
 
 test("reads the value a live dev server resolved", async () => {

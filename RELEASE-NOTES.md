@@ -10,6 +10,7 @@ Branch `feat/odin-daemon-mil-backend-12h`. Tabletop simulation only. A person ap
 - Per-caller rate limits: reads 300/min, audit reads 60/min, writes 180/min. Over the limit: 429 with `Retry-After`. Counters are per isolate; a global Cloudflare rate-limiting rule is still to be set.
 - Every response is `Cache-Control: no-store`, `Vary: Authorization`, `nosniff`.
 - Internal error detail is never returned (500 is generic).
+- Sign-in is off unless `VITE_AUTH_ENABLED` is exactly `"true"`. An unset variable used to turn on the Grok/Better Auth path, which on a clean checkout fell back to a preview client. ODIN itself signs people in with Cumulus ID only.
 - The audit trail is hash-chained and append-only at the database level (migration `20261203000000_odin_audit.sql`, not yet applied to a live project).
 - `npm audit --omit=dev` reports 0 vulnerabilities (`ws` pinned to 8.23.1 via override).
 

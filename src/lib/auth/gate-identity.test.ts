@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { before, after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, type KeyObject } from "node:crypto";
 import { SignJWT, exportJWK, type JWK } from "jose";
@@ -211,6 +211,17 @@ describe("verifyGateIdentityToken", () => {
 });
 
 describe("gateIdentityFromHeaders", () => {
+  // The gate is opt-in (VITE_AUTH_ENABLED=true). These cases exercise it, so
+  // turn it on for this block only and restore the caller's value after.
+  const previousAuthFlag = process.env.VITE_AUTH_ENABLED;
+  before(() => {
+    process.env.VITE_AUTH_ENABLED = "true";
+  });
+  after(() => {
+    if (previousAuthFlag === undefined) delete process.env.VITE_AUTH_ENABLED;
+    else process.env.VITE_AUTH_ENABLED = previousAuthFlag;
+  });
+
   it("verifies the header token end to end and fails closed without it", async () => {
     const key = await makeKey("k1");
     const { fetchImpl } = staticJwks([key.jwk]);
@@ -378,15 +389,27 @@ describe("gateIdentityFromHeaders", () => {
 });
 
 describe("gateIdentityEnabled", () => {
-  it("is enabled by default with no gate env vars", () => {
+  it("is off by default when VITE_AUTH_ENABLED is unset", () => {
+    delete process.env.VITE_AUTH_ENABLED;
     delete process.env.GROK_PROJECT_ID;
     delete process.env.GROK_GATE_ORIGIN;
-    assert.equal(gateIdentityEnabled(), true);
+    assert.equal(gateIdentityEnabled(), false);
   });
 
   it("is disabled when VITE_AUTH_ENABLED is false", () => {
     process.env.VITE_AUTH_ENABLED = "false";
     try {
+      assert.equal(gateIdentityEnabled(), false);
+    } finally {
+      delete process.env.VITE_AUTH_ENABLED;
+    }
+  });
+
+  it("is enabled only when VITE_AUTH_ENABLED is exactly true", () => {
+    try {
+      process.env.VITE_AUTH_ENABLED = "true";
+      assert.equal(gateIdentityEnabled(), true);
+      process.env.VITE_AUTH_ENABLED = "yes";
       assert.equal(gateIdentityEnabled(), false);
     } finally {
       delete process.env.VITE_AUTH_ENABLED;
