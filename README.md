@@ -21,6 +21,8 @@ The server owns the picture. The client sends a role and commands, never a world
 
 Observer and analyst can watch the clock. Approve, deny, ROE, launch, and adopt require commander.
 
+Status codes: `400` for a body that is not a JSON object, `403` for a gated command or audit read without commander clearance, `413` for a body over 16 KiB, `503` when a configured database refuses a save (the picture did not change, so retry), and `500` for anything else (no internal detail is returned).
+
 ### Who is calling
 
 The role is never read from the body or the query string. Request bodies are capped at 16 KiB, including chunked bodies, which are cut off as they stream in. The caller sends a Cumulus ID access token as `Authorization: Bearer <token>`. The server checks it against the Cumulus ID issuer's public keys (issuer and audience checked, expiry required) and maps the subject to a role through server-side allowlists. Without a valid token the caller is an anonymous observer, which can read the picture and nothing else. With no commander allowlist set, nobody can command.

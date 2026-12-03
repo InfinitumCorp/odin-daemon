@@ -35,9 +35,13 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Live UI sign-in is not built.** Commander actions now need a Cumulus ID token. The UI has no Cumulus ID sign-in yet, so it cannot approve or launch until that lands.
 - **Observer stays anonymous.** The picture is readable without sign-in. Decide whether the whole picture should require sign-in.
 - **Existing `src/lib/auth/` (Better Auth, Grok gate) is still in the tree.** It is off by default, but it is a second sign-in path that breaks the Cumulus-only rule. Removing it touches shared auth code, so it is left for a separate change.
+- **Anonymous clock.** Observers can advance the shared clock with `POST /api/odin/step`, and every fifth tick writes to the shared Supabase project. Decide whether that stays (as documented) or moves to analyst and up.
+- **Auto-deploy workflow.** `.github/workflows/auto-deploy.yml` deploys to production every 30 minutes once `CLOUDFLARE_API_TOKEN` is set, and its jobs run on `ubuntu-latest` rather than the `CI_RUNNER` route. Not changed here: it is a deploy path and needs a decision.
 - **Supabase migrations not applied.** `20261203000000_odin_audit.sql` is written, not pushed to any project. Apply it with `npm run db:push` after review.
 
 ## Not started
+
+Both items below need design work, so they are not started in this branch.
 
 - Audit trail for the step loop itself (world ticks are recorded only through commands).
 - Cross-isolate chain heads: a collision is now retried (see Done), but each isolate still caches its head between writes. A fully serialized writer (advisory lock or a single writer Durable Object) would remove the retry path entirely.
