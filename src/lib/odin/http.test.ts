@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { AuthOptions } from "./identity.server.ts";
 import { parseSubjectList, type CumulusConfig } from "./identity.ts";
 import { handleDaemonRequest } from "./http.server.ts";
+import { createRouteLimits, resetIsolateLimits } from "./rate-limit.ts";
 import { MAX_COMMANDS_PER_REQUEST } from "./commands.ts";
 import { picture, resetExercise } from "./service.server.ts";
 
@@ -18,6 +19,15 @@ const config: CumulusConfig = {
   analysts: new Set(),
 };
 const auth: AuthOptions = { config, keys };
+/** Limits high enough for a test that writes hundreds of trail entries on purpose. */
+const roomy = createRouteLimits({
+  read: { limit: 100_000, windowMs: 60_000 },
+  audit: { limit: 100_000, windowMs: 60_000 },
+  write: { limit: 100_000, windowMs: 60_000 },
+});
+
+// Every case shares the isolate limits, so each starts with a clean allowance.
+beforeEach(() => resetIsolateLimits());
 
 async function tokenFor(sub: string): Promise<string> {
   return new SignJWT({})
@@ -310,6 +320,8 @@ test("the audit route reports a windowed trail as verified and truncated", async
       post("step", { exercise: "gallery", steps: 1, commands: ROE_TIGHT }, token),
       "step",
       auth,
+
+      roomy,
     );
   }
   const response = await handleDaemonRequest(
@@ -339,6 +351,8 @@ test("the audit route pages back through older windows with no gaps, each one ve
       post("step", { exercise: "harbor", steps: 1, commands: ROE_TIGHT }, token),
       "step",
       auth,
+
+      roomy,
     );
   }
   const read = async (query: string) => {
@@ -466,4 +480,55 @@ test("a commander batch over the command cap is refused whole, with nothing appl
   const after = await picture("gallery");
   assert.equal(after.tick, before.tick);
   assert.equal(after.roe, before.roe);
+});
+
+test("a caller past its write limit gets 429 with Retry-After, before its body is read or applied", async () => {
+  const limits = createRouteLimits({
+    read: { limit: 100, windowMs: 60_000 },
+    audit: { limit: 100, windowMs: 60_000 },
+    write: { limit: 2, windowMs: 60_000 },
+  });
+  const edge = (): Request =>
+    new Request("https://odin.test/api/odin/step", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.44" },
+      body: JSON.stringify({ exercise: "gallery", steps: 1 }),
+    });
+  await resetExercise("gallery", 5, { role: "commander", subject: "setup" });
+  assert.equal((await handleDaemonRequest(edge(), "step", auth, limits)).status, 200);
+  assert.equal((await handleDaemonRequest(edge(), "step", auth, limits)).status, 200);
+  const before = await picture("gallery");
+  const refused = await handleDaemonRequest(edge(), "step", auth, limits);
+  assert.equal(refused.status, 429);
+  assert.match(refused.headers.get("retry-after") ?? "", /^[1-9]\d*$/);
+  assert.equal(refused.headers.get("cache-control"), "no-store");
+  const body = (await refused.json()) as { ok: boolean; error: string };
+  assert.equal(body.ok, false);
+  assert.match(body.error, /Too many requests/);
+  assert.equal((await picture("gallery")).tick, before.tick);
+});
+
+test("reads and writes are limited separately, so a picture poll does not use up the write allowance", async () => {
+  const limits = createRouteLimits({
+    read: { limit: 1, windowMs: 60_000 },
+    audit: { limit: 1, windowMs: 60_000 },
+    write: { limit: 1, windowMs: 60_000 },
+  });
+  const from = (method: string, path: string, init: RequestInit = {}) =>
+    new Request(`https://odin.test/api/odin/${path}`, {
+      ...init,
+      method,
+      headers: { "cf-connecting-ip": "198.51.100.45", ...(init.headers as object) },
+    });
+  assert.equal((await handleDaemonRequest(from("GET", "picture?exercise=hearth"), "picture", auth, limits)).status, 200);
+  assert.equal((await handleDaemonRequest(from("GET", "picture?exercise=hearth"), "picture", auth, limits)).status, 429);
+  assert.equal(
+    (await handleDaemonRequest(
+      from("POST", "step", { body: JSON.stringify({ exercise: "hearth", steps: 1 }), headers: { "content-type": "application/json" } }),
+      "step",
+      auth,
+      limits,
+    )).status,
+    200,
+  );
 });

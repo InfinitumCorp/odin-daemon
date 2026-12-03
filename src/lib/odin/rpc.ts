@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { parseResetInput, parseStepInput, type ResetInput, type StepInput } from "./rpc-input.ts";
+import { checkRate, isolateLimits, type RequestClass } from "./rate-limit.ts";
 import type { Role, ScenarioId, Trace, World } from "./types.ts";
 
 /** The `role` field is accepted for old callers and ignored. Identity decides the role. */
@@ -7,11 +8,22 @@ interface ClientRole {
   role?: Role;
 }
 
-/** Resolve the caller from the live request. Anonymous callers are observers. */
-async function actorFromRequest(): Promise<{ role: Role; subject: string | null }> {
+/**
+ * Resolve the caller from the live request. Anonymous callers are observers.
+ * The call counts against its request class, so the console functions have the
+ * same limits as the HTTP route.
+ */
+async function actorFromRequest(
+  cls: RequestClass,
+): Promise<{ role: Role; subject: string | null }> {
   const { getRequest } = await import("@tanstack/react-start/server");
   const { identityFromRequest } = await import("./identity.server.ts");
-  const identity = await identityFromRequest(getRequest());
+  const request = getRequest();
+  const identity = await identityFromRequest(request);
+  const rate = checkRate(isolateLimits, cls, request, identity.subject);
+  if (!rate.allowed) {
+    throw new Error(`Too many requests. Wait ${rate.retryAfterSeconds} seconds and try again.`);
+  }
   return { role: identity.role, subject: identity.subject };
 }
 
@@ -28,7 +40,7 @@ export const bootstrapSim = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { picture, resetExercise } = await import("./service.server.ts");
-    const actor = await actorFromRequest();
+    const actor = await actorFromRequest("read");
     const world =
       actor.role === "commander" && data.seed !== 1107
         ? await resetExercise(data.scenario, data.seed, actor)
@@ -52,7 +64,7 @@ export const resetSim = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { resetExercise } = await import("./service.server.ts");
-    const actor = await actorFromRequest();
+    const actor = await actorFromRequest("write");
     const world = await resetExercise(data.scenario, data.seed, actor);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {
@@ -73,7 +85,7 @@ export const stepSim = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { stepExercise } = await import("./service.server.ts");
-    const actor = await actorFromRequest();
+    const actor = await actorFromRequest("write");
     const world = await stepExercise(data.exercise, actor, data.steps, data.commands);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {

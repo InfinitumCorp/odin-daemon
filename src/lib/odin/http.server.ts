@@ -14,6 +14,7 @@ import {
 import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
 import { AUDIT_MEMORY_LIMIT } from "./audit.ts";
 import type { Role } from "./types.ts";
+import { checkRate, isolateLimits, type RequestClass, type RouteLimits } from "./rate-limit.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const UNKNOWN_EXERCISE = UNKNOWN_EXERCISE_MESSAGE;
@@ -22,15 +23,23 @@ const UNKNOWN_EXERCISE = UNKNOWN_EXERCISE_MESSAGE;
  * Every response carries the caller's role, so none may be stored by a shared
  * cache and served to someone with a different token. `Vary` makes that explicit.
  */
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
   return Response.json(body, {
     status,
     headers: {
       "cache-control": "no-store",
       vary: "Authorization",
       "x-content-type-options": "nosniff",
+      ...extra,
     },
   });
+}
+
+/** Which limit a request counts against. Writes and audit reads have their own, tighter ones. */
+export function requestClass(method: string, path: string): RequestClass {
+  if (method === "GET" && path === "audit") return "audit";
+  if (method === "POST" && (path === "step" || path === "reset")) return "write";
+  return "read";
 }
 
 const BAD_AUDIT_PAGE =
@@ -120,6 +129,7 @@ export async function handleDaemonRequest(
   request: Request,
   splat: string,
   auth: AuthOptions = {},
+  limits: RouteLimits = isolateLimits,
 ): Promise<Response> {
   const path = splat.replace(/^\/+|\/+$/g, "");
   const url = new URL(request.url);
@@ -138,6 +148,16 @@ export async function handleDaemonRequest(
     role = identity.role;
     signedIn = identity.subject !== null;
     const actor: Actor = { role: identity.role, subject: identity.subject };
+
+    // Refused before any body is read or any state is touched, so a flood costs little.
+    const rate = checkRate(limits, requestClass(request.method, path), request, identity.subject);
+    if (!rate.allowed) {
+      return json(
+        { ok: false, role, signedIn, error: "Too many requests. Wait and try again." },
+        429,
+        { "retry-after": String(rate.retryAfterSeconds) },
+      );
+    }
 
     if (request.method === "GET" && (path === "health" || path === "")) {
       return send({ ...(await health()) });
