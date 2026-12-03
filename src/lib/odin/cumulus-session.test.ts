@@ -9,6 +9,8 @@ import {
   expiryOf,
   type KeyValueStore,
   randomVerifier,
+  readPkce,
+  returnedCodeAndState,
   storeToken,
   tokenExchangeBody,
 } from "./cumulus-session.ts";
@@ -121,4 +123,20 @@ test("clearing the token signs the tab out", () => {
   storeToken(store, jwtWithExp(1000), 0);
   clearToken(store);
   assert.equal(currentToken(store, 0), null);
+});
+
+test("the saved PKCE pair is read back only when all three fields are present", () => {
+  const pair = { verifier: "v", challenge: "c", state: "s" };
+  assert.deepEqual(readPkce(JSON.stringify(pair)), pair);
+  assert.equal(readPkce(null), null);
+  assert.equal(readPkce("{not json"), null);
+  assert.equal(readPkce(JSON.stringify({ verifier: "v", state: "s" })), null);
+  assert.equal(readPkce(JSON.stringify({ verifier: 1, challenge: "c", state: "s" })), null);
+});
+
+test("a page load is a return from Cumulus ID only when it carries a code and a state", () => {
+  assert.deepEqual(returnedCodeAndState("?code=abc&state=xyz"), { code: "abc", state: "xyz" });
+  assert.equal(returnedCodeAndState(""), null);
+  assert.equal(returnedCodeAndState("?code=abc"), null);
+  assert.equal(returnedCodeAndState("?error=access_denied&state=xyz"), null);
 });

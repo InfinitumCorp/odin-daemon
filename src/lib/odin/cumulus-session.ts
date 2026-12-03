@@ -167,3 +167,32 @@ export function currentToken(
 export function clearToken(store: KeyValueStore): void {
   store.removeItem(CUMULUS_TOKEN_KEY);
 }
+
+/**
+ * The PKCE pair saved before the redirect to Cumulus ID. Null when it is missing
+ * or not the shape this module wrote, so a corrupt entry cannot start a token exchange.
+ */
+export function readPkce(raw: string | null): PkcePair | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PkcePair>;
+    if (
+      typeof parsed.verifier === "string" &&
+      typeof parsed.challenge === "string" &&
+      typeof parsed.state === "string"
+    ) {
+      return { verifier: parsed.verifier, challenge: parsed.challenge, state: parsed.state };
+    }
+  } catch {
+    // fall through: a corrupt entry is treated as no entry
+  }
+  return null;
+}
+
+/** The code and state Cumulus ID returned to this page, or null when this load is not a return. */
+export function returnedCodeAndState(search: string): { code: string; state: string } | null {
+  const params = new URLSearchParams(search);
+  const code = params.get("code");
+  const state = params.get("state");
+  return code && state ? { code, state } : null;
+}
