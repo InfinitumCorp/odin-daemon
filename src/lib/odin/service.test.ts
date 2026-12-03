@@ -172,3 +172,23 @@ test("a multi-step request that passes a save mark still saves the picture", asy
     setWorldWriterForTest(null);
   }
 });
+
+test("a command the engine would ignore is audited as denied with its reason, not accepted", async () => {
+  resetAuditMemory();
+  await resetExercise("harbor", 92, COMMANDER);
+  await stepExercise("harbor", COMMANDER, 1, [
+    { type: "approve", engagementId: "no-such-shot" },
+    { type: "launch", assetId: "no-such-asset" },
+    { type: "roe", roe: "HOLD" },
+  ]);
+  const trail = await auditTrail("harbor", COMMANDER);
+  const approve = trail.find((e) => e.action === "approve");
+  const launch = trail.find((e) => e.action === "launch");
+  const roe = trail.find((e) => e.action === "roe");
+  assert.equal(approve?.outcome, "denied");
+  assert.equal(approve?.detail, "ignored: no such engagement");
+  assert.equal(launch?.outcome, "denied");
+  assert.equal(launch?.detail, "ignored: no such asset");
+  assert.equal(roe?.outcome, "accepted");
+  assert.equal(await verifyAuditChain(trail), true);
+});

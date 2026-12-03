@@ -1,4 +1,5 @@
 import { recordAudit } from "./audit.server.ts";
+import { airframe } from "./models/index.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps } from "./step.ts";
 import type { Command, ScenarioId, World } from "./types.ts";
@@ -75,16 +76,60 @@ async function assertClearance(
   }
 }
 
-/** One audit entry per gated command, written before the engine sees it. Returns each entry's seq. */
+/**
+ * Why the engine would ignore a gated command in this picture, or null when it
+ * would apply it. Checked against the picture the command will be applied to,
+ * so an "accepted" trail entry always means the engine acted on it.
+ */
+export function ignoredReason(world: World, command: Command): string | null {
+  if (command.type === "approve" || command.type === "deny") {
+    const engagement = world.engagements.find((e) => e.id === command.engagementId);
+    if (!engagement) return "no such engagement";
+    if (engagement.state !== "pending") return `engagement is ${engagement.state}, not pending`;
+    return null;
+  }
+  if (command.type === "launch") {
+    const asset = world.assets.find((a) => a.id === command.assetId);
+    if (!asset) return "no such asset";
+    if (asset.status !== "docked") return `asset is ${asset.status}, not docked`;
+    if (!airframe(asset.klass).launchable) return `${asset.klass} is not launchable`;
+    return null;
+  }
+  if (command.type === "adopt") {
+    return world.coas.some((c) => c.id === command.coaId) ? null : "no such course of action";
+  }
+  return null;
+}
+
+/**
+ * One audit entry per gated command, written before the engine sees it. A
+ * command the engine would ignore is recorded as denied with its reason. Returns
+ * the accepted entries, each with its seq.
+ */
 async function auditCommands(
   id: ScenarioId,
   actor: Actor,
-  tick: number,
+  world: World,
   commands: Command[],
 ): Promise<Array<{ command: Command; seq: number }>> {
+  const tick = world.tick;
   const written: Array<{ command: Command; seq: number }> = [];
   for (const command of commands) {
     if (!gated(command)) continue;
+    const ignored = ignoredReason(world, command);
+    if (ignored) {
+      await recordAudit({
+        exercise: id,
+        subject: actor.subject,
+        role: actor.role,
+        action: command.type,
+        outcome: "denied",
+        tick,
+        detail: `ignored: ${ignored}`,
+        at: new Date().toISOString(),
+      });
+      continue;
+    }
     const target =
       command.type === "approve" || command.type === "deny"
         ? command.engagementId
@@ -241,7 +286,7 @@ export async function stepExercise(
   await assertClearance(scenario, actor, slot.world.tick, commands);
   const n = Math.max(1, Math.min(12, Math.floor(steps)));
   return enqueue(slot, async () => {
-    const written = await auditCommands(scenario, actor, slot.world.tick, commands);
+    const written = await auditCommands(scenario, actor, slot.world, commands);
     const next = runSteps(slot.world, n, commands);
     if (commands.length > 0) {
       await saveCommanded(scenario, actor, slot.world.tick, written, next);
