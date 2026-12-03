@@ -5,7 +5,8 @@
 -- writers cannot both claim the same position. Same access rules as the
 -- exercise table: RLS on, no policies, Data API roles get nothing.
 --
--- Safe to run more than once.
+-- Safe to run more than once. Rows are never updated or deleted, and a
+-- trigger refuses it, so the chain only grows.
 
 create schema if not exists odin_daemon;
 
@@ -29,6 +30,30 @@ create index if not exists odin_audit_exercise_seq_idx
   on odin_daemon.odin_audit (exercise, seq desc);
 
 alter table odin_daemon.odin_audit enable row level security;
+
+-- Append-only, enforced by the database and not only by the hash chain. The
+-- chain would reveal an edit, but a row that can be changed or deleted at all
+-- is a row the Worker's own role could rewrite. These triggers refuse every
+-- UPDATE, DELETE and TRUNCATE, including from the table owner.
+create or replace function odin_daemon.odin_audit_refuse_change()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'odin_audit is append-only: % is refused', tg_op
+    using errcode = 'insufficient_privilege';
+end
+$$;
+
+drop trigger if exists odin_audit_no_update_delete on odin_daemon.odin_audit;
+create trigger odin_audit_no_update_delete
+  before update or delete on odin_daemon.odin_audit
+  for each row execute function odin_daemon.odin_audit_refuse_change();
+
+drop trigger if exists odin_audit_no_truncate on odin_daemon.odin_audit;
+create trigger odin_audit_no_truncate
+  before truncate on odin_daemon.odin_audit
+  for each statement execute function odin_daemon.odin_audit_refuse_change();
 
 -- Supabase roles only exist on Supabase, not in the PGLite preview.
 do $$

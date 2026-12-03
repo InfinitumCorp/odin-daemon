@@ -29,6 +29,7 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Malformed bodies are refused with 400.** Invalid JSON or a non-object JSON value used to read as an empty step, so a garbled request could still advance the clock. An empty body is still an empty object.
 - **Responses are uncacheable and name the token they vary on (3 Dec 2026).** Every response is `Cache-Control: no-store` with `Vary: Authorization` and `nosniff`, so a shared cache cannot hand a commander's picture to an observer.
 - **Unknown exercises are refused (3 Dec 2026).** An unknown `exercise` on picture, audit, step or reset used to fall back to `hearth`, so a reset with a typo wiped the default exercise. It is now `400` and changes nothing. An absent exercise still means `hearth`.
+- **The audit table is append-only in the database (3 Dec 2026).** The hash chain shows an edit, but the Worker's role could still rewrite a row. `20261203000000_odin_audit.sql` now adds triggers that refuse UPDATE, DELETE and TRUNCATE. `audit.migration.test.ts` applies the real migrations to PGLite and checks each refusal. Still unapplied to any live project.
 - **CI workflow** (`.github/workflows/ci.yml`) runs typecheck, lint, test and build on every push and PR. Auto deploy waits on it. Open as PR #9 for review; not merged.
 
 ## Open, needs a person
@@ -39,7 +40,7 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Existing `src/lib/auth/` (Better Auth, Grok gate) is still in the tree.** It is off by default, but it is a second sign-in path that breaks the Cumulus-only rule. Removing it touches shared auth code, so it is left for a separate change.
 - **Anonymous clock.** Observers can advance the shared clock with `POST /api/odin/step`, and every fifth tick writes to the shared Supabase project. Decide whether that stays (as documented) or moves to analyst and up.
 - **Auto-deploy workflow.** `.github/workflows/auto-deploy.yml` deploys to production every 30 minutes once `CLOUDFLARE_API_TOKEN` is set, and its jobs run on `ubuntu-latest` rather than the `CI_RUNNER` route. Not changed here: it is a deploy path and needs a decision.
-- **Supabase migrations not applied.** `20261203000000_odin_audit.sql` is written, not pushed to any project. Apply it with `npm run db:push` after review.
+- **Supabase migrations not applied.** `20261203000000_odin_audit.sql` (with the append-only triggers) is written, not pushed to any project. Apply it with `npm run db:push` after review.
 
 ## Not started
 
