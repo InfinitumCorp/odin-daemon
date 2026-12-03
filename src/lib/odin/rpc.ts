@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { commandsOf, MAX_COMMANDS_PER_REQUEST, tooManyCommands } from "./commands.ts";
+import { parseResetInput, parseStepInput, type ResetInput, type StepInput } from "./rpc-input.ts";
 import type { Role, ScenarioId, Trace, World } from "./types.ts";
 
 /** The `role` field is accepted for old callers and ignored. Identity decides the role. */
@@ -15,15 +15,16 @@ async function actorFromRequest(): Promise<{ role: Role; subject: string | null 
   return { role: identity.role, subject: identity.subject };
 }
 
-function scenarioOf(value: unknown): ScenarioId {
-  return value === "harbor" || value === "gallery" ? value : "hearth";
+/** Refuse a bad input before the handler runs: an error here changes nothing. */
+function checked<T>(parsed: { ok: true; value: T } | { ok: false; error: string }): T {
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.value;
 }
 
 export const bootstrapSim = createServerFn({ method: "POST" })
-  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole) => {
-    const seed = Number.isFinite(data?.seed) ? Math.floor(data!.seed as number) : 1107;
-    return { scenario: scenarioOf(data?.scenario), seed };
-  })
+  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole): ResetInput =>
+    checked(parseResetInput(data)),
+  )
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { picture, resetExercise } = await import("./service.server.ts");
@@ -45,10 +46,9 @@ export const bootstrapSim = createServerFn({ method: "POST" })
   });
 
 export const resetSim = createServerFn({ method: "POST" })
-  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole) => {
-    const seed = Number.isFinite(data?.seed) ? Math.floor(data!.seed as number) : 1107;
-    return { scenario: scenarioOf(data?.scenario), seed };
-  })
+  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole): ResetInput =>
+    checked(parseResetInput(data)),
+  )
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { resetExercise } = await import("./service.server.ts");
@@ -67,15 +67,9 @@ export const resetSim = createServerFn({ method: "POST" })
   });
 
 export const stepSim = createServerFn({ method: "POST" })
-  .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown } & ClientRole) => {
-    const steps = Math.max(1, Math.min(12, Math.floor(data?.steps ?? 1)));
-    if (tooManyCommands(data?.commands)) {
-      throw new Error(
-        `At most ${MAX_COMMANDS_PER_REQUEST} commands per request. Nothing was applied or recorded; split the batch.`,
-      );
-    }
-    return { exercise: scenarioOf(data?.exercise), steps, commands: commandsOf(data?.commands) };
-  })
+  .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown } & ClientRole): StepInput =>
+    checked(parseStepInput(data)),
+  )
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { stepExercise } = await import("./service.server.ts");

@@ -1,4 +1,5 @@
 import { recordAudit } from "./audit.server.ts";
+import { isKnownExercise } from "./exercise.ts";
 import type { AuditEntry, AuditInput } from "./audit.ts";
 import { airframe } from "./models/index.ts";
 import { makeScenario } from "./scenario.ts";
@@ -6,8 +7,6 @@ import { runSteps } from "./step.ts";
 import type { Command, ScenarioId, World } from "./types.ts";
 
 export type Role = "observer" | "analyst" | "commander";
-
-const SCENARIOS = new Set<ScenarioId>(["hearth", "harbor", "gallery"]);
 
 interface Slot {
   world: World;
@@ -27,7 +26,7 @@ export function asRole(value: unknown): Role {
 }
 
 export function isScenario(value: unknown): value is ScenarioId {
-  return typeof value === "string" && SCENARIOS.has(value as ScenarioId);
+  return isKnownExercise(value);
 }
 
 export function asScenario(value: unknown): ScenarioId {
@@ -347,7 +346,7 @@ async function slotFor(id: string): Promise<Slot> {
   // No await sits between this check and the set below, so the check is race-free.
   const raced = slots().get(id);
   if (raced) return raced;
-  const scenario = SCENARIOS.has(id as ScenarioId) ? (id as ScenarioId) : "hearth";
+  const scenario = isKnownExercise(id) ? id : "hearth";
   const slot: Slot = { world: stored ?? makeScenario(scenario, 1107), chain: Promise.resolve() };
   slots().set(id, slot);
   if (!stored) await writeDb(id, slot.world);

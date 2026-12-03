@@ -1,9 +1,8 @@
 import { currentGeoNote, peerFromRequest } from "../geo/hook.server.ts";
 import type { GeoNote } from "../geo/hook.ts";
 import { type AuthOptions, identityFromRequest } from "./identity.server.ts";
-import type { ScenarioId } from "./types.ts";
+import { requestedExercise, UNKNOWN_EXERCISE_MESSAGE } from "./exercise.ts";
 import {
-  isScenario,
   NOT_READ_MESSAGE,
   NOT_SAVED_MESSAGE,
   health,
@@ -17,7 +16,7 @@ import { AUDIT_MEMORY_LIMIT } from "./audit.ts";
 import type { Role } from "./types.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
-const UNKNOWN_EXERCISE = "Unknown exercise. Use hearth, harbor or gallery.";
+const UNKNOWN_EXERCISE = UNKNOWN_EXERCISE_MESSAGE;
 
 /**
  * Every response carries the caller's role, so none may be stored by a shared
@@ -32,16 +31,6 @@ function json(body: unknown, status = 200): Response {
       "x-content-type-options": "nosniff",
     },
   });
-}
-
-/**
- * An exercise named in a request must be one the server knows. A typo used to
- * fall back silently to `hearth`, so a reset could wipe the wrong exercise.
- * Absent or empty means "use the default"; anything else must be a known id.
- */
-function requestedScenario(value: unknown, fallback: ScenarioId): ScenarioId | null {
-  if (value === undefined || value === null || value === "") return fallback;
-  return isScenario(value) ? value : null;
 }
 
 const BAD_AUDIT_PAGE =
@@ -154,7 +143,7 @@ export async function handleDaemonRequest(
       return send({ ...(await health()) });
     }
     if (request.method === "GET" && path === "picture") {
-      const exercise = requestedScenario(url.searchParams.get("exercise"), "hearth");
+      const exercise = requestedExercise(url.searchParams.get("exercise"), "hearth");
       if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       const world = await picture(exercise);
       return send({ ok: true, role: actor.role, signedIn, exercise, world });
@@ -162,7 +151,7 @@ export async function handleDaemonRequest(
     if (request.method === "GET" && path === "audit") {
       const { auditTrail } = await import("./audit.server.ts");
       const { verifyAuditChain } = await import("./audit.ts");
-      const exercise = requestedScenario(url.searchParams.get("exercise"), "hearth");
+      const exercise = requestedExercise(url.searchParams.get("exercise"), "hearth");
       if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       const page = auditPage(url);
       if (!page) return send({ ok: false, error: BAD_AUDIT_PAGE }, 400);
@@ -194,7 +183,7 @@ export async function handleDaemonRequest(
     const body = read.body;
 
     if (path === "step") {
-      const exercise = requestedScenario(body.exercise, "hearth");
+      const exercise = requestedExercise(body.exercise, "hearth");
       if (!exercise) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       if (tooManyCommands(body.commands)) {
         return send(
@@ -210,7 +199,7 @@ export async function handleDaemonRequest(
       return send({ ok: true, role: actor.role, signedIn, exercise, world });
     }
     if (path === "reset") {
-      const scenario = requestedScenario(body.scenario ?? body.exercise, "hearth");
+      const scenario = requestedExercise(body.scenario ?? body.exercise, "hearth");
       if (!scenario) return send({ ok: false, error: UNKNOWN_EXERCISE }, 400);
       const seed = Number.isFinite(body.seed) ? Math.floor(body.seed as number) : 1107;
       const world = await resetExercise(scenario, seed, actor);
