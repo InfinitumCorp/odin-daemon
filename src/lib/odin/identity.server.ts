@@ -8,6 +8,7 @@ import {
   type CumulusConfig,
   type Identity,
   identityFromToken,
+  jwksUrlFor,
   parseSubjectList,
 } from "./identity.ts";
 
@@ -50,7 +51,7 @@ export async function identityFromRequest(
   const token = bearerToken(request.headers.get("authorization"));
   if (!token) return ANONYMOUS;
   const config = options.config ?? cumulusConfig();
-  const jwks = env("CUMULUS_ID_JWKS_URL") ?? `${config.issuer}/.well-known/jwks.json`;
+  const jwks = env("CUMULUS_ID_JWKS_URL") ?? jwksUrlFor(config.issuer);
   const keys = options.keys ?? remoteKeys(jwks);
   try {
     return await identityFromToken(token, config, keys);

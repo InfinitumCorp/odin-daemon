@@ -15,9 +15,11 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Lint fix** in `app-data/client.server.ts` (empty catch), which had failed `npm run lint` before this work.
 - **Tests.** Token rules, role boundaries over HTTP, audit chain tampering, refused and accepted command audit, approval lapse. `npm test` runs 96 cases.
 
+- **Audit appends are serialized per exercise.** Concurrent gated commands in one isolate used to claim the same `seq` and fork the chain (reproduced by `audit.test.ts`). Appends now queue, and a `(exercise, seq)` collision with another isolate re-reads the head and retries up to three times, then fails closed. `GET /api/odin/audit` reports `chainVerified`.
+
 ## Open, needs a person
 
-- **Cumulus ID endpoints are unverified.** The default issuer `https://id.cumuluscloud.app` and the JWKS path `/.well-known/jwks.json` are assumptions. Confirm them against the live service before launch.
+- **Cumulus ID issuer and key set checked live (3 Dec 2026).** The realm is `https://id.cumuluscloud.app/realms/cumulus` and its keys sit at `/protocol/openid-connect/certs` (one ES256 key). The defaults now point there; the old bare host would have refused every real token. Still open: `ODIN_AUDIENCE` must match the audience the realm puts in odin-daemon's tokens, which needs a Cumulus ID client setting from a person.
 - **Live UI sign-in is not built.** Commander actions now need a Cumulus ID token. The UI has no Cumulus ID sign-in yet, so it cannot approve or launch until that lands.
 - **Observer stays anonymous.** The picture is readable without sign-in. Decide whether the whole picture should require sign-in.
 - **Existing `src/lib/auth/` (Better Auth, Grok gate) is still in the tree.** It is off by default, but it is a second sign-in path that breaks the Cumulus-only rule. Removing it touches shared auth code, so it is left for a separate change.
@@ -26,4 +28,4 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 ## Not started
 
 - Audit trail for the step loop itself (world ticks are recorded only through commands).
-- Per-exercise chain across isolates: each Worker isolate keeps its own head in memory and reads the database head only once. Two isolates writing the same exercise at once can collide on `(exercise, seq)`, which makes one write fail closed. A retry or a serialized writer would be the next step.
+- Cross-isolate chain heads: a collision is now retried (see Done), but each isolate still caches its head between writes. A fully serialized writer (advisory lock or a single writer Durable Object) would remove the retry path entirely.

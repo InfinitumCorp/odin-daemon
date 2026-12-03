@@ -106,3 +106,16 @@ test("an unsigned token and a garbage string are refused", async () => {
   assert.deepEqual(await identityFromToken(`${header}.${body}.`, config, keys), ANONYMOUS);
   assert.deepEqual(await identityFromToken("not-a-jwt", config, keys), ANONYMOUS);
 });
+
+test("the default issuer is the live realm, and its key set is the realm's certs endpoint", async () => {
+  const { DEFAULT_CUMULUS_ISSUER, jwksUrlFor } = await import("./identity.ts");
+  assert.equal(DEFAULT_CUMULUS_ISSUER, "https://id.cumuluscloud.app/realms/cumulus");
+  assert.equal(
+    jwksUrlFor(DEFAULT_CUMULUS_ISSUER),
+    "https://id.cumuluscloud.app/realms/cumulus/protocol/openid-connect/certs",
+  );
+  assert.equal(
+    jwksUrlFor("https://id.cumuluscloud.app/realms/cumulus/"),
+    "https://id.cumuluscloud.app/realms/cumulus/protocol/openid-connect/certs",
+  );
+});

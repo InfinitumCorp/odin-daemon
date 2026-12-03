@@ -20,7 +20,8 @@ export interface CumulusConfig {
   analysts: Set<string>;
 }
 
-export const DEFAULT_CUMULUS_ISSUER = "https://id.cumuluscloud.app";
+/** The live Cumulus ID realm. Tokens carry this exact string as `iss`. */
+export const DEFAULT_CUMULUS_ISSUER = "https://id.cumuluscloud.app/realms/cumulus";
 export const DEFAULT_AUDIENCE = "odin-daemon";
 const MAX_TOKEN_LENGTH = 4096;
 const ALLOWED_ALGORITHMS = ["EdDSA", "ES256", "RS256"];
@@ -40,6 +41,11 @@ export function bearerToken(header: string | null): string | null {
   if (!match) return null;
   const token = match[1];
   return token.length > 0 && token.length <= MAX_TOKEN_LENGTH ? token : null;
+}
+
+/** Keycloak-style realm key set for an issuer: `<issuer>/protocol/openid-connect/certs`. */
+export function jwksUrlFor(issuer: string): string {
+  return `${issuer.replace(/\/+$/, "")}/protocol/openid-connect/certs`;
 }
 
 export function roleForSubject(subject: string, config: CumulusConfig): Role {
