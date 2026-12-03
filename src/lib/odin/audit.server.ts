@@ -11,13 +11,18 @@ interface AuditState {
   heads: Map<string, ChainHead>;
   loaded: Set<string>;
   memory: Map<string, AuditEntry[]>;
+  /** One append at a time per exercise, so two appends in one isolate never share a seq. */
+  queues: Map<string, Promise<unknown>>;
 }
 
 const g = globalThis as typeof globalThis & { __odinAudit__?: AuditState };
 
+/** How many times a write is retried after another isolate claimed the same seq. */
+const MAX_APPEND_ATTEMPTS = 3;
+
 function state(): AuditState {
   if (!g.__odinAudit__) {
-    g.__odinAudit__ = { heads: new Map(), loaded: new Set(), memory: new Map() };
+    g.__odinAudit__ = { heads: new Map(), loaded: new Set(), memory: new Map(), queues: new Map() };
   }
   return g.__odinAudit__;
 }
@@ -70,12 +75,22 @@ async function persist(entry: AuditEntry): Promise<void> {
   );
 }
 
-/**
- * Append one entry to the exercise's chain. Awaited, and it throws when a
- * configured database refuses the write, so a gated action is never applied
- * without its record (fail closed).
- */
-export async function recordAudit(input: AuditInput): Promise<AuditEntry> {
+/** A unique violation on (exercise, seq) means another isolate already wrote that position. */
+export function isChainCollision(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (code === "23505") return true;
+  return typeof message === "string" && /odin_audit_chain_unique|duplicate key/i.test(message);
+}
+
+/** Forget the cached head so the next read comes from the database. */
+function dropHead(exercise: ScenarioId): void {
+  const s = state();
+  s.heads.delete(exercise);
+  s.loaded.delete(exercise);
+}
+
+async function appendOnce(input: AuditInput): Promise<AuditEntry> {
   const s = state();
   const head = await loadHead(input.exercise);
   const base = { ...input, seq: head.seq + 1, prev: head.hash };
@@ -87,6 +102,39 @@ export async function recordAudit(input: AuditInput): Promise<AuditEntry> {
   if (list.length > AUDIT_MEMORY_LIMIT) list.splice(0, list.length - AUDIT_MEMORY_LIMIT);
   s.memory.set(input.exercise, list);
   return entry;
+}
+
+async function appendWithRetry(input: AuditInput): Promise<AuditEntry> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await appendOnce(input);
+    } catch (error) {
+      // Re-read the head from the database and try the next free position.
+      // Any other failure, or running out of attempts, fails closed.
+      if (!isChainCollision(error) || attempt >= MAX_APPEND_ATTEMPTS) throw error;
+      dropHead(input.exercise);
+    }
+  }
+}
+
+/**
+ * Append one entry to the exercise's chain. Awaited, and it throws when a
+ * configured database refuses the write, so a gated action is never applied
+ * without its record (fail closed). Appends for one exercise run one at a time.
+ */
+export async function recordAudit(input: AuditInput): Promise<AuditEntry> {
+  const s = state();
+  const previous = s.queues.get(input.exercise) ?? Promise.resolve();
+  const run = previous.then(
+    () => appendWithRetry(input),
+    () => appendWithRetry(input),
+  );
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  s.queues.set(input.exercise, settled);
+  return run;
 }
 
 /** Newest-last trail for an exercise. Commander only: entries name people. */

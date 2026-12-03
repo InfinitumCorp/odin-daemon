@@ -93,9 +93,11 @@ export async function handleDaemonRequest(
     }
     if (request.method === "GET" && path === "audit") {
       const { auditTrail } = await import("./audit.server.ts");
+      const { verifyAuditChain } = await import("./audit.ts");
       const exercise = asScenario(url.searchParams.get("exercise"));
       const entries = await auditTrail(exercise, actor);
-      return send({ ok: true, role: actor.role, signedIn, exercise, entries });
+      const chainVerified = await verifyAuditChain(entries);
+      return send({ ok: true, role: actor.role, signedIn, exercise, chainVerified, entries });
     }
     if (request.method !== "POST") return send({ ok: false, error: "Not found." }, 404);
 
