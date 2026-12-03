@@ -145,3 +145,34 @@ test("an oversized chunked command body is refused with 413 and changes nothing"
   const after = await picture("gallery");
   assert.equal(after.tick, before.tick);
 });
+
+test("GET /audit is commander-only and reports whether the chain verifies", async () => {
+  await resetExercise("harbor", 33, { role: "commander", subject: "setup" });
+  const denied = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/audit?exercise=harbor"),
+    "audit",
+    auth,
+  );
+  assert.equal(denied.status, 403);
+
+  const token = await tokenFor("cid_cmd_http");
+  await handleDaemonRequest(
+    post("step", { exercise: "harbor", steps: 1, commands: ROE_TIGHT }, token),
+    "step",
+    auth,
+  );
+  const allowed = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/audit?exercise=harbor", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    "audit",
+    auth,
+  );
+  assert.equal(allowed.status, 200);
+  const body = (await allowed.json()) as {
+    chainVerified: boolean;
+    entries: Array<{ action: string; subject: string | null }>;
+  };
+  assert.equal(body.chainVerified, true);
+  assert.ok(body.entries.some((e) => e.action === "roe" && e.subject === "cid_cmd_http"));
+});
