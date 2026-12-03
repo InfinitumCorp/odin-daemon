@@ -1,4 +1,5 @@
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 import { loiter } from "./contract.ts";
 
 /** Long-endurance search. Coarse wide sensor, mesh relay, stays airborne at the cap. */
@@ -25,7 +26,7 @@ export const seraphim: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.92 * (0.45 + 0.55 * asset.link) * (1 - 0.35 * (distance / span));
     const sigma = 14 + 70 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(world, asset) {
     const task = asset.task;

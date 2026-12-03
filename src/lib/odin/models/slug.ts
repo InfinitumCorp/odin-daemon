@@ -1,5 +1,6 @@
 import type { Asset, Task, World } from "../types.ts";
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 import { dist } from "./contract.ts";
 
 /** Ground relay. Drives toward the weakest airborne link. No weapon and no casualty model. */
@@ -26,7 +27,7 @@ export const slug: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.4 * asset.link * (1 - 0.3 * (distance / span));
     const sigma = 12 + 20 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(_world, asset) {
     return asset.task?.waypoint ?? asset.home;

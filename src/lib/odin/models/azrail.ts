@@ -1,6 +1,7 @@
 import { take } from "../rng.ts";
 import type { Asset, Contact, SimEvent, Track, Vec2, World } from "../types.ts";
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 import { dist, loiter } from "./contract.ts";
 
 /** Counter-UAS. The only model that drafts and resolves a shot, and only after approval. */
@@ -27,7 +28,7 @@ export const azrail: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.8 * (0.4 + 0.6 * asset.link) * (1 - 0.45 * (distance / span));
     const sigma = 8 + 40 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(world, asset) {
     const task = asset.task;
