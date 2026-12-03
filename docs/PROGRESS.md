@@ -27,6 +27,8 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Refused saves return 503.** A command or reset the database refuses used to come back as a generic 500. It now returns 503 with the message "The command was not saved. The picture was not changed.", so the client knows it can retry and nothing changed.
 - **One command parser.** `commands.ts` holds the only parser for client commands, used by the HTTP route and the console server functions (`rpc.ts`). Each command is rebuilt from its own fields, so extra keys never reach the engine or the audit trail. The two copies had drifted in how they sliced the list.
 - **Malformed bodies are refused with 400.** Invalid JSON or a non-object JSON value used to read as an empty step, so a garbled request could still advance the clock. An empty body is still an empty object.
+- **Responses are uncacheable and name the token they vary on (3 Dec 2026).** Every response is `Cache-Control: no-store` with `Vary: Authorization` and `nosniff`, so a shared cache cannot hand a commander's picture to an observer.
+- **Unknown exercises are refused (3 Dec 2026).** An unknown `exercise` on picture, audit, step or reset used to fall back to `hearth`, so a reset with a typo wiped the default exercise. It is now `400` and changes nothing. An absent exercise still means `hearth`.
 - **CI workflow** (`.github/workflows/ci.yml`) runs typecheck, lint, test and build on every push and PR. Auto deploy waits on it. Open as PR #9 for review; not merged.
 
 ## Open, needs a person
