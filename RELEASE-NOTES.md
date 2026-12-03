@@ -28,6 +28,12 @@ Branch `feat/odin-daemon-mil-backend-12h`. Tabletop simulation only. A person ap
 - The console sends at most 8 commands per step and sends the rest on the next step. Nine quick clicks used to be refused as one batch and lost.
 - The console sign-in return fails safe: a corrupt saved PKCE entry, a refused token exchange or an empty `VITE_CUMULUS_ISSUER` leaves the console signed out and does not raise an unhandled error.
 
+### Hardening (3 Dec 2026, later)
+- Requests with no caller address are no longer unlimited: a reverse proxy's address keys them, else one shared bucket.
+- JSON responses send `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cross-Origin-Resource-Policy: same-origin`.
+- Reset seeds must be whole numbers from 0 to 2^32-1.
+- Auto deploy no longer runs on a schedule; it is started by hand.
+
 ### Dependencies
 - `npm audit` reports 0 vulnerabilities, including dev-only tooling. `npm audit fix` (no `--force`) moved `cross-spawn` past a Windows batch-file command injection advisory and `minimatch` past a denial-of-service advisory. No breaking upgrade.
 
