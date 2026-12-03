@@ -70,6 +70,16 @@ test("a seed that is not a number is refused, never replaced by the default seed
   }
 });
 
+test("a seed outside the uint32 range is refused, so the generator state cannot alias", () => {
+  const seed = (value: number) => parseResetInput({ scenario: "harbor", seed: value });
+  assert.deepEqual(seed(0), { ok: true, value: { scenario: "harbor", seed: 0 } });
+  assert.deepEqual(seed(0xffffffff), { ok: true, value: { scenario: "harbor", seed: 0xffffffff } });
+  for (const value of [-1, -0.5, 0x100000000, 1e300]) {
+    const refused = seed(value);
+    assert.equal(refused.ok, false, `seed ${value} should be refused`);
+  }
+});
+
 test("an over-long command batch is refused whole, not cut", () => {
   const commands = Array.from({ length: MAX_COMMANDS_PER_REQUEST + 1 }, (_, i) => ({
     type: "approve",

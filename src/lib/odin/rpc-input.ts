@@ -52,6 +52,9 @@ export function parseStepInput(data: { exercise?: unknown; steps?: unknown; comm
   return { ok: true, value: { exercise, steps, commands: commandsOf(data?.commands) } };
 }
 
+/** Largest seed a reset accepts: the world keeps its generator state as one uint32. */
+export const MAX_SEED = 0xffffffff;
+
 export function parseResetInput(
   data: { scenario?: unknown; exercise?: unknown; seed?: unknown } | undefined,
 ): Parsed<ResetInput> {
@@ -59,5 +62,9 @@ export function parseResetInput(
   if (!scenario) return { ok: false, error: UNKNOWN_EXERCISE_MESSAGE };
   const seed = numberField(data?.seed, DEFAULT_SEED, "seed");
   if (!seed.ok) return seed;
-  return { ok: true, value: { scenario, seed: Math.floor(seed.value) } };
+  const whole = Math.floor(seed.value);
+  if (whole < 0 || whole > MAX_SEED) {
+    return { ok: false, error: `\`seed\` must be a whole number from 0 to ${MAX_SEED}.` };
+  }
+  return { ok: true, value: { scenario, seed: whole } };
 }

@@ -30,6 +30,11 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}): 
       "cache-control": "no-store",
       vary: "Authorization",
       "x-content-type-options": "nosniff",
+      // JSON is never a page: refuse framing, keep the URL out of Referer, and
+      // let only this origin read it from a cross-origin page.
+      "x-frame-options": "DENY",
+      "referrer-policy": "no-referrer",
+      "cross-origin-resource-policy": "same-origin",
       ...extra,
     },
   });

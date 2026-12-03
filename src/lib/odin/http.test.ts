@@ -406,6 +406,9 @@ test("every response is uncacheable and varies on the token", async () => {
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(response.headers.get("vary"), "Authorization");
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(response.headers.get("cross-origin-resource-policy"), "same-origin");
 });
 
 test("an unknown exercise on the picture or audit is refused with 400, not replaced by hearth", async () => {

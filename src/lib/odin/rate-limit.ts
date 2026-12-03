@@ -2,10 +2,12 @@
  * Request rate limits for the ODIN° DAEMON backend.
  *
  * A fixed window per caller and per request class. Callers are keyed by their
- * verified Cumulus ID subject when they have one, and otherwise by the client
- * address Cloudflare sets on the request (`cf-connecting-ip`, which the edge
- * overwrites, so a client cannot choose it). A request with neither is not
- * limited here: it cannot come from the edge, so it is a local or test caller.
+ * verified Cumulus ID subject when they have one, else by the client address:
+ * `cf-connecting-ip` (set by the Cloudflare edge, which overwrites any value a
+ * client sends), else the address a reverse proxy in front of the Worker sets
+ * (`x-real-ip`, then the first `x-forwarded-for` hop). A request with none of
+ * these shares one "unidentified" bucket, so callers that cannot be told apart
+ * cannot together exceed one caller's allowance.
  *
  * The counters live in one isolate. Cloudflare runs many isolates, so this is a
  * soft guard against a single caller hammering one isolate, not a global quota.
@@ -114,25 +116,31 @@ export function resetIsolateLimits(limits: RouteLimits = isolateLimits): void {
   limits.write.clear();
 }
 
+/** The bucket every caller without a subject or an address shares. */
+export const UNIDENTIFIED_KEY = "unidentified";
+
 /**
  * The caller key for a request. `subject` is the verified Cumulus ID subject, or
- * null for an anonymous caller. Returns null when the caller cannot be told apart.
+ * null for an anonymous caller. The edge address wins over a proxy header, and
+ * a proxy header is read only when the edge header is absent. Never returns null.
  */
-export function callerKey(request: Request, subject: string | null): string | null {
+export function callerKey(request: Request, subject: string | null): string {
   if (subject) return `sub:${subject}`;
-  const address = request.headers.get("cf-connecting-ip")?.trim();
-  if (address) return `ip:${address}`;
-  return null;
+  const edge = request.headers.get("cf-connecting-ip")?.trim();
+  if (edge) return `ip:${edge}`;
+  const proxied =
+    request.headers.get("x-real-ip")?.trim() ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (proxied) return `ip:${proxied}`;
+  return UNIDENTIFIED_KEY;
 }
 
-/** Count the request against its class. Unlimited when the caller cannot be identified. */
+/** Count the request against its class and its caller's window. */
 export function checkRate(
   limits: RouteLimits,
   cls: RequestClass,
   request: Request,
   subject: string | null,
 ): RateDecision {
-  const key = callerKey(request, subject);
-  if (key === null) return { allowed: true };
-  return limits[cls].take(key);
+  return limits[cls].take(callerKey(request, subject));
 }

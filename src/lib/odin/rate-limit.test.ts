@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callerKey, checkRate, createRouteLimits, RateLimiter } from "./rate-limit.ts";
+import { callerKey, checkRate, createRouteLimits, RateLimiter, UNIDENTIFIED_KEY } from "./rate-limit.ts";
 
 function clock(start = 1_000_000) {
   let now = start;
@@ -72,19 +72,35 @@ test("callers are keyed by Cumulus ID subject when signed in, else by the edge c
   assert.equal(callerKey(edge, "cid_abc"), "sub:cid_abc");
   assert.equal(callerKey(edge, null), "ip:203.0.113.7");
   const bare = new Request("https://odin.test/api/odin/picture");
-  assert.equal(callerKey(bare, null), null);
+  assert.equal(callerKey(bare, null), UNIDENTIFIED_KEY);
 });
 
-test("a request with no caller key is not limited, because it cannot have come through the edge", () => {
+test("a reverse proxy's address counts when the edge header is absent, and the edge header wins", () => {
+  const proxied = new Request("https://odin.test/api/odin/picture", {
+    headers: { "x-real-ip": "192.0.2.10" },
+  });
+  assert.equal(callerKey(proxied, null), "ip:192.0.2.10");
+  const chain = new Request("https://odin.test/api/odin/picture", {
+    headers: { "x-forwarded-for": "192.0.2.11, 10.0.0.1" },
+  });
+  assert.equal(callerKey(chain, null), "ip:192.0.2.11");
+  const both = new Request("https://odin.test/api/odin/picture", {
+    headers: { "cf-connecting-ip": "203.0.113.7", "x-real-ip": "192.0.2.10" },
+  });
+  assert.equal(callerKey(both, null), "ip:203.0.113.7");
+});
+
+test("requests with no caller address share one bucket, so they cannot together exceed one caller's allowance", () => {
   const limits = createRouteLimits({
     read: { limit: 1, windowMs: 60_000 },
     audit: { limit: 1, windowMs: 60_000 },
-    write: { limit: 1, windowMs: 60_000 },
+    write: { limit: 2, windowMs: 60_000 },
   });
-  const bare = new Request("https://odin.test/api/odin/step", { method: "POST" });
-  for (let i = 0; i < 5; i += 1) {
-    assert.equal(checkRate(limits, "write", bare, null).allowed, true);
-  }
+  const bareA = new Request("https://odin.test/api/odin/step", { method: "POST" });
+  const bareB = new Request("https://odin.test/api/odin/step", { method: "POST" });
+  assert.equal(checkRate(limits, "write", bareA, null).allowed, true);
+  assert.equal(checkRate(limits, "write", bareB, null).allowed, true);
+  assert.equal(checkRate(limits, "write", bareA, null).allowed, false);
 });
 
 test("write, audit and read have separate counters for the same caller", () => {
