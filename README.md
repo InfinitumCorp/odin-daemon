@@ -21,7 +21,7 @@ The server owns the picture. The client sends a role and commands, never a world
 
 Observer and analyst can watch the clock. Approve, deny, ROE, launch, and adopt require commander.
 
-Status codes: `400` for a body that is not a JSON object or an unknown `exercise` (`hearth`, `harbor`, `gallery`; an absent one means `hearth`), `403` for a gated command or audit read without commander clearance, `413` for a body over 16 KiB, `503` when a configured database refuses a save (the picture did not change, so retry), and `500` for anything else (no internal detail is returned).
+Status codes: `400` for a body that is not a JSON object or an unknown `exercise` (`hearth`, `harbor`, `gallery`; an absent one means `hearth`), `403` for a gated command or audit read without commander clearance, `413` for a body over 16 KiB, `503` when a configured database refuses a save or cannot read the stored picture (the picture did not change, so retry), and `500` for anything else (no internal detail is returned).
 
 ### Who is calling
 

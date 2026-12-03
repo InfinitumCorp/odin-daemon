@@ -58,6 +58,9 @@ const DENIED = "Commander clearance required. The picture was not changed.";
 /** Thrown when a configured database refuses a save. The HTTP layer maps it to 503. */
 export const NOT_SAVED_MESSAGE = "The command was not saved. The picture was not changed.";
 
+/** Thrown when the stored picture cannot be read right now. Nothing was changed; the HTTP layer maps it to 503. */
+export const NOT_READ_MESSAGE = "The exercise could not be read. Nothing was changed. Retry.";
+
 async function assertClearance(
   id: ScenarioId,
   actor: Actor,
@@ -166,24 +169,47 @@ function canPersist(): boolean {
   return Boolean(url && url.trim());
 }
 
+type RawReader = (id: string) => Promise<string | null>;
+let rawReaderForTest: RawReader | null = null;
+
+/** Test seam: replaces the stored-row read, so a failed or malformed read can be simulated. */
+export function setRawReaderForTest(reader: RawReader | null): void {
+  rawReaderForTest = reader;
+}
+
+async function readRaw(id: string): Promise<string | null> {
+  const { getSql } = await import("../db.ts");
+  const sql = await getSql();
+  const rows = await sql.query<{ world: string }>(
+    "select world from odin_daemon.daemon_exercise where id = $1",
+    [id],
+  );
+  return rows[0]?.world || null;
+}
+
+/**
+ * The stored picture, or null when no row exists yet (a new exercise).
+ *
+ * A read that fails, and a row that does not parse, both throw. Neither may be
+ * treated as "no row": the caller would seed a fresh world and the write would
+ * overwrite the stored picture. The read failure is reported as NOT_READ, so
+ * the HTTP layer can ask the caller to retry.
+ */
 async function readDb(id: string): Promise<World | null> {
-  if (!canPersist()) return null;
+  let raw: string | null = null;
   try {
-    const { getSql } = await import("../db.ts");
-    const sql = await getSql();
-    const rows = await sql.query<{ world: string }>(
-      "select world from odin_daemon.daemon_exercise where id = $1",
-      [id],
-    );
-    const raw = rows[0]?.world;
-    if (!raw) return null;
-    const world = JSON.parse(raw) as World;
-    if (!world || !Array.isArray(world.assets) || typeof world.tick !== "number") return null;
-    return world;
+    if (rawReaderForTest) raw = await rawReaderForTest(id);
+    else if (canPersist()) raw = await readRaw(id);
   } catch (err) {
     console.error("[daemon] read failed", err);
-    return null;
+    throw new Error(NOT_READ_MESSAGE);
   }
+  if (raw === null) return null;
+  const world = JSON.parse(raw) as World;
+  if (!world || !Array.isArray(world.assets) || typeof world.tick !== "number") {
+    throw new Error("The stored exercise is malformed. Nothing was changed.");
+  }
+  return world;
 }
 
 type WorldWriter = (id: string, world: World) => Promise<void>;

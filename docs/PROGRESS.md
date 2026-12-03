@@ -30,6 +30,7 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Responses are uncacheable and name the token they vary on (3 Dec 2026).** Every response is `Cache-Control: no-store` with `Vary: Authorization` and `nosniff`, so a shared cache cannot hand a commander's picture to an observer.
 - **Unknown exercises are refused (3 Dec 2026).** An unknown `exercise` on picture, audit, step or reset used to fall back to `hearth`, so a reset with a typo wiped the default exercise. It is now `400` and changes nothing. An absent exercise still means `hearth`.
 - **The audit table is append-only in the database (3 Dec 2026).** The hash chain shows an edit, but the Worker's role could still rewrite a row. `20261203000000_odin_audit.sql` now adds triggers that refuse UPDATE, DELETE and TRUNCATE. `audit.migration.test.ts` applies the real migrations to PGLite and checks each refusal. Still unapplied to any live project.
+- **A failed read no longer resets the exercise (3 Dec 2026, data-loss bug).** `readDb` swallowed database errors and returned "no row", so the next request seeded a fresh world and the write overwrote the stored picture. A failed read now returns 503 ("could not be read. Nothing was changed. Retry."), and a stored row that does not parse is refused, not replaced. `service.read.test.ts` covers both.
 - **CI workflow** (`.github/workflows/ci.yml`) runs typecheck, lint, test and build on every push and PR. Auto deploy waits on it. Open as PR #9 for review; not merged.
 
 ## Open, needs a person

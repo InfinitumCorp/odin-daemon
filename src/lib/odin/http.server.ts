@@ -4,6 +4,7 @@ import { type AuthOptions, identityFromRequest } from "./identity.server.ts";
 import type { ScenarioId } from "./types.ts";
 import {
   isScenario,
+  NOT_READ_MESSAGE,
   NOT_SAVED_MESSAGE,
   health,
   picture,
@@ -185,7 +186,7 @@ export async function handleDaemonRequest(
     }
     // A refused save is the one failure the caller can act on: retry later. The
     // message says the picture did not change, so the client need not guess.
-    if (message === NOT_SAVED_MESSAGE) {
+    if (message === NOT_SAVED_MESSAGE || message === NOT_READ_MESSAGE) {
       return send({ ok: false, error: message }, 503);
     }
     console.error("[odin] request failed", error);
