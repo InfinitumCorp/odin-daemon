@@ -215,3 +215,56 @@ test("an empty body is an empty object, so a step with no commands still advance
   const after = await picture("hearth");
   assert.equal(after.tick, before.tick + 1);
 });
+
+test("a command the database refuses returns 503 and the picture does not change", async () => {
+  const { setWorldWriterForTest } = await import("./service.server.ts");
+  await resetExercise("hearth", 81, { role: "commander", subject: "setup" });
+  const before = await picture("hearth");
+  const token = await tokenFor("cid_cmd_http");
+  setWorldWriterForTest(async () => {
+    throw new Error("database unavailable");
+  });
+  try {
+    const response = await handleDaemonRequest(
+      post("step", { exercise: "hearth", steps: 1, commands: ROE_TIGHT }, token),
+      "step",
+      auth,
+    );
+    assert.equal(response.status, 503);
+    const body = (await response.json()) as { ok: boolean; error: string };
+    assert.equal(body.ok, false);
+    assert.match(body.error, /not saved/);
+  } finally {
+    setWorldWriterForTest(null);
+  }
+  assert.deepEqual(await picture("hearth"), before);
+});
+
+test("the audit route reports a windowed trail as verified and truncated", async () => {
+  const { resetAuditMemory } = await import("./audit.server.ts");
+  resetAuditMemory();
+  await resetExercise("gallery", 82, { role: "commander", subject: "setup" });
+  const token = await tokenFor("cid_cmd_http");
+  for (let i = 0; i < 205; i += 1) {
+    await handleDaemonRequest(
+      post("step", { exercise: "gallery", steps: 1, commands: ROE_TIGHT }, token),
+      "step",
+      auth,
+    );
+  }
+  const response = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/audit?exercise=gallery", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    "audit",
+    auth,
+  );
+  const body = (await response.json()) as {
+    chainVerified: boolean;
+    truncated: boolean;
+    entries: unknown[];
+  };
+  assert.equal(body.entries.length, 200);
+  assert.equal(body.truncated, true);
+  assert.equal(body.chainVerified, true);
+});

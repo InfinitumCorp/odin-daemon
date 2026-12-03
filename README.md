@@ -17,7 +17,7 @@ The server owns the picture. The client sends a role and commands, never a world
 | GET    | `/api/odin/picture?exercise=hearth&role=observer` |                                           |
 | POST   | `/api/odin/step`                                  | `{ exercise, role, steps, commands }`     |
 | POST   | `/api/odin/reset`                                 | `{ scenario, seed }` commander only       |
-| GET    | `/api/odin/audit?exercise=hearth`                 | commander only; returns `chainVerified`   |
+| GET    | `/api/odin/audit?exercise=hearth`                 | commander only; `chainVerified`, `truncated` (newest 200 entries) |
 
 Observer and analyst can watch the clock. Approve, deny, ROE, launch, and adopt require commander.
 

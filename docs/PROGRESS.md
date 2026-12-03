@@ -13,7 +13,7 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Hardening.** Bodies over 16 KiB are refused (413). 500 responses no longer leak internal messages. Errors for refused commands return 403 with the caller's role.
 - **Approval lapse.** An approval unresolved for 90 ticks lapses (`APPROVAL_TTL_TICKS`), even under HOLD, and the shooter drops its intercept task. Previously such an approval blocked the track forever.
 - **Lint fix** in `app-data/client.server.ts` (empty catch), which had failed `npm run lint` before this work.
-- **Tests.** Token rules, role boundaries over HTTP, audit chain tampering, refused and accepted command audit, approval lapse, windowed trails, refused reset, malformed bodies. `npm test` runs 111 cases.
+- **Tests.** Token rules, role boundaries over HTTP, audit chain tampering, refused and accepted command audit, approval lapse, windowed trails, refused reset, malformed bodies. `npm test` runs 113 cases.
 
 - **Audit appends are serialized per exercise.** Concurrent gated commands in one isolate used to claim the same `seq` and fork the chain (reproduced by `audit.test.ts`). Appends now queue, and a `(exercise, seq)` collision with another isolate re-reads the head and retries up to three times, then fails closed. `GET /api/odin/audit` reports `chainVerified`.
 
@@ -21,6 +21,7 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Request bodies are capped while streaming** (16 KiB, chunked included). `GET /api/odin/audit` is tested over HTTP.
 - **Audit window verifies (bug fix).** The trail endpoint returns the newest 200 entries. A window that starts after seq 1 was always reported as `chainVerified: false`, so every exercise past 200 entries looked tampered. The window now anchors on its first `prev`, the response carries `truncated`, and a test covers a 250-entry trail plus a forged row inside it.
 - **Reset fails closed (bug fix).** A reset the database refuses is no longer reported as accepted. The picture stays as it was, and a denied entry cancels the accepted one. A new exercise is created through the same slot path as every other read, so a refused first reset cannot leave an unsaved world in memory.
+- **Refused saves return 503.** A command or reset the database refuses used to come back as a generic 500. It now returns 503 with the message "The command was not saved. The picture was not changed.", so the client knows it can retry and nothing changed.
 - **One command parser.** `commands.ts` holds the only parser for client commands, used by the HTTP route and the console server functions (`rpc.ts`). Each command is rebuilt from its own fields, so extra keys never reach the engine or the audit trail. The two copies had drifted in how they sliced the list.
 - **Malformed bodies are refused with 400.** Invalid JSON or a non-object JSON value used to read as an empty step, so a garbled request could still advance the clock. An empty body is still an empty object.
 - **CI workflow** (`.github/workflows/ci.yml`) runs typecheck, lint, test and build on every push and PR. Auto deploy waits on it. Open as PR #9 for review; not merged.

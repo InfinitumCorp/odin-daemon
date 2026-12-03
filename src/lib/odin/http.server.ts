@@ -3,6 +3,7 @@ import type { GeoNote } from "../geo/hook.ts";
 import { type AuthOptions, identityFromRequest } from "./identity.server.ts";
 import {
   asScenario,
+  NOT_SAVED_MESSAGE,
   health,
   picture,
   resetExercise,
@@ -154,6 +155,11 @@ export async function handleDaemonRequest(
     const message = error instanceof Error ? error.message : "";
     if (message.startsWith("Commander clearance")) {
       return send({ ok: false, error: message }, 403);
+    }
+    // A refused save is the one failure the caller can act on: retry later. The
+    // message says the picture did not change, so the client need not guess.
+    if (message === NOT_SAVED_MESSAGE) {
+      return send({ ok: false, error: message }, 503);
     }
     console.error("[odin] request failed", error);
     return send({ ok: false, error: "The exercise backend failed." }, 500);

@@ -47,6 +47,9 @@ export interface Actor {
 
 const DENIED = "Commander clearance required. The picture was not changed.";
 
+/** Thrown when a configured database refuses a save. The HTTP layer maps it to 503. */
+export const NOT_SAVED_MESSAGE = "The command was not saved. The picture was not changed.";
+
 async function assertClearance(
   id: ScenarioId,
   actor: Actor,
@@ -163,7 +166,7 @@ async function writeDb(id: string, world: World): Promise<void> {
   }
 }
 
-const NOT_SAVED = "The command was not saved. The picture was not changed.";
+const NOT_SAVED = NOT_SAVED_MESSAGE;
 
 /**
  * Persist a world that carries commands. The accepted entry for each gated
