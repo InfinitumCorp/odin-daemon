@@ -86,3 +86,29 @@ test("a tampered audit entry breaks the chain", async () => {
   forged[0].subject = "someone-else";
   assert.equal(await verifyAuditChain(forged), false);
 });
+
+test("a command the database refuses changes nothing and is audited as not persisted", async () => {
+  const { setWorldWriterForTest, stepExercise, picture } = await import("./service.server.ts");
+  const { auditTrail } = await import("./audit.server.ts");
+  await resetExercise("harbor", 44, COMMANDER);
+  const before = await picture("harbor");
+  setWorldWriterForTest(async () => {
+    throw new Error("database unavailable");
+  });
+  try {
+    await assert.rejects(
+      () => stepExercise("harbor", COMMANDER, 1, [{ type: "roe", roe: "TIGHT" }]),
+      /not saved/,
+    );
+  } finally {
+    setWorldWriterForTest(null);
+  }
+  const after = await picture("harbor");
+  assert.equal(after.roe, before.roe);
+  assert.equal(after.tick, before.tick);
+  const trail = await auditTrail("harbor", COMMANDER);
+  const last = trail.at(-1);
+  assert.equal(last?.outcome, "denied");
+  assert.equal(last?.detail, "not persisted");
+  assert.equal(await verifyAuditChain(trail), true);
+});

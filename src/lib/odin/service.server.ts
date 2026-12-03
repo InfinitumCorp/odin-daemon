@@ -128,20 +128,70 @@ async function readDb(id: string): Promise<World | null> {
   }
 }
 
-// Awaited by callers: a Worker may stop running un-awaited work once the
-// response is sent, so a fire-and-forget write could be lost.
-async function writeDb(id: string, world: World): Promise<void> {
+type WorldWriter = (id: string, world: World) => Promise<void>;
+let worldWriterForTest: WorldWriter | null = null;
+
+/** Test seam: replaces the database write so a refused save can be simulated. */
+export function setWorldWriterForTest(writer: WorldWriter | null): void {
+  worldWriterForTest = writer;
+}
+
+/** Throws when a configured database refuses the write. */
+async function writeDbStrict(id: string, world: World): Promise<void> {
+  if (worldWriterForTest) return worldWriterForTest(id, world);
   if (!canPersist()) return;
+  const { getSql } = await import("../db.ts");
+  const sql = await getSql();
+  await sql.query(
+    `insert into odin_daemon.daemon_exercise (id, world, updated_at) values ($1, $2, now())
+     on conflict (id) do update set world = excluded.world, updated_at = now()`,
+    [id, JSON.stringify(world)],
+  );
+}
+
+// Awaited by callers: a Worker may stop running un-awaited work once the
+// response is sent, so a fire-and-forget write could be lost. Used for
+// periodic saves, where a refused write is logged and the next save retries.
+async function writeDb(id: string, world: World): Promise<void> {
   try {
-    const { getSql } = await import("../db.ts");
-    const sql = await getSql();
-    await sql.query(
-      `insert into odin_daemon.daemon_exercise (id, world, updated_at) values ($1, $2, now())
-       on conflict (id) do update set world = excluded.world, updated_at = now()`,
-      [id, JSON.stringify(world)],
-    );
+    await writeDbStrict(id, world);
   } catch (err) {
     console.error("[daemon] write failed", err);
+  }
+}
+
+const NOT_SAVED = "The command was not saved. The picture was not changed.";
+
+/**
+ * Persist a world that carries commands. If the database refuses, the change
+ * is dropped and every gated command gets a "denied / not persisted" entry, so
+ * the trail never claims an accepted action that did not take effect.
+ */
+async function saveCommanded(
+  id: ScenarioId,
+  actor: Actor,
+  tick: number,
+  commands: Command[],
+  next: World,
+): Promise<void> {
+  try {
+    await writeDbStrict(id, next);
+  } catch (err) {
+    console.error("[daemon] command write failed", err);
+    for (const command of commands) {
+      if (!gated(command)) continue;
+      await recordAudit({
+        exercise: id,
+        subject: actor.subject,
+        role: actor.role,
+        action: command.type,
+        outcome: "denied",
+        tick,
+        detail: "not persisted",
+        at: new Date().toISOString(),
+      });
+    }
+    throw new Error(NOT_SAVED);
   }
 }
 
@@ -178,8 +228,12 @@ export async function stepExercise(id: string, actor: Actor, steps: number, comm
   return enqueue(slot, async () => {
     await auditCommands(scenario, actor, slot.world.tick, commands);
     const next = runSteps(slot.world, n, commands);
+    if (commands.length > 0) {
+      await saveCommanded(scenario, actor, slot.world.tick, commands, next);
+    } else if (next.tick % 5 === 0) {
+      await writeDb(id, next);
+    }
     slot.world = next;
-    if (commands.length > 0 || next.tick % 5 === 0) await writeDb(id, next);
     return structuredClone(next);
   });
 }
