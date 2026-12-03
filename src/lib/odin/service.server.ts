@@ -340,6 +340,11 @@ async function slotFor(id: string): Promise<Slot> {
   const existing = slots().get(id);
   if (existing) return existing;
   const stored = await readDb(id);
+  // Another request may have opened this exercise while the read was in flight.
+  // Its slot is the live picture; replacing it would drop whatever it already applied.
+  // No await sits between this check and the set below, so the check is race-free.
+  const raced = slots().get(id);
+  if (raced) return raced;
   const scenario = SCENARIOS.has(id as ScenarioId) ? (id as ScenarioId) : "hearth";
   const slot: Slot = { world: stored ?? makeScenario(scenario, 1107), chain: Promise.resolve() };
   slots().set(id, slot);
