@@ -46,7 +46,6 @@ Data lives in the shared **Infinitum Corp** Supabase project (ref `ivqiskeziohbb
 
 - Migrations are in `supabase/migrations/`. Apply them with `npm run db:push` (`supabase db push`, after `supabase link --project-ref ivqiskeziohbbtkcvlun`). Because the project is shared, the CLI may report migration versions that other products pushed. If it does, apply the file in the SQL editor or with `psql "$DATABASE_URL" -f <file>`. Don't use `npm run db:migrate` against the shared project: it keeps its own `public._migrations` table, which every product would share.
 - Without `DATABASE_URL`, local dev runs on embedded PGLite and applies the same migrations on startup.
-- `supabase/migrations/auth/` holds the opt-in Better Auth schema. It isn't applied unless sign-in is turned on.
 
 ## Environment variables
 
@@ -56,7 +55,6 @@ Set these with `npx wrangler secret put <NAME>` (or in the Cloudflare dashboard)
 | ------------------------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                                               | for persistence              | Supabase Postgres connection string through the **transaction pooler** (port 6543) for the Infinitum Corp project. Secret. Without it, the exercise picture is kept in memory per Worker isolate. |
 | `GROK_PROJECT_ID`, `GROK_GATE_ORIGIN`                        | no                           | Grok App Builder gate. Leave unset outside Grok-hosted deploys.                                                                                                                                   |
-| `VITE_AUTH_ENABLED`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | only if sign-in is turned on | Better Auth. Off by default.                                                                                                                                                                      |
 | `INFINITUM_GEO_ENABLED`                                      | no                           | Geo routing. Unset follows the saved toggle, which defaults to off. `1`, `true`, `on`, or `yes` forces it on. Any other value forces it off.                                                      |
 | `INFINITUM_GEO_DIR`                                          | no                           | Where `geoip.dat`, `geosite.dat`, and `settings.json` live. Defaults to `data/geo/`.                                                                                                              |
 | `ODIN_COMMANDER_SUBJECTS`                                    | for commanders               | Comma-separated Cumulus ID subjects (`sub`) that get the commander role. Not secret, but keep it out of public logs. Unset means nobody can command.                                               |

@@ -1,41 +1,17 @@
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 import { isMigrationFile, migrationName, pendingMigrations } from "./migration-plan.mjs";
-import { projectRoot } from "./with-app-env.mjs";
-
-const AUTH_MIGRATION = "0001_auth.sql";
-
-/**
- * The auth-on copy of the Better Auth schema and its source, or null when the
- * app has not turned sign-in on (the shipped state).
- */
-function authSchemaCopy(root) {
-  const copy = join(root, "supabase/migrations", AUTH_MIGRATION);
-  const source = join(root, "supabase/migrations/auth", AUTH_MIGRATION);
-  if (!existsSync(copy) || !existsSync(source)) return null;
-  return { copy: readFileSync(copy, "utf8"), source: readFileSync(source, "utf8") };
-}
 
 test("_migrations keys on basename, not path", () => {
   assert.equal(migrationName("/migrations/0002_todos.sql"), "0002_todos.sql");
-  assert.equal(migrationName("migrations/auth/0001_auth.sql"), "0001_auth.sql");
-  assert.equal(migrationName("0001_auth.sql"), "0001_auth.sql");
+  assert.equal(migrationName("migrations/archive/0001_odin.sql"), "0001_odin.sql");
+  assert.equal(migrationName("0001_odin.sql"), "0001_odin.sql");
 });
 
 test("a file already applied from another directory does not re-apply", () => {
-  // The auth-on path copies migrations/auth/0001_auth.sql into the globbed
-  // directory; a database that already has it must not run it twice.
-  assert.deepEqual(pendingMigrations(["/migrations/0001_auth.sql"], ["0001_auth.sql"]), []);
+  // A migration moved between directories keeps its basename, so a database that
+  // already ran it must not run it again.
+  assert.deepEqual(pendingMigrations(["/migrations/0001_odin.sql"], ["0001_odin.sql"]), []);
 });
 
 test("pending migrations are returned in name order", () => {
@@ -51,43 +27,7 @@ test("pending migrations are returned in name order", () => {
   );
 });
 
-test("non-.sql entries are dropped (readdir also yields the auth/ directory)", () => {
-  assert.equal(isMigrationFile("auth"), false);
-  assert.deepEqual(pendingMigrations(["auth", "README.md"], []), []);
-});
-
-test("the auth schema ships outside the globbed directory", () => {
-  const migrationsDir = join(projectRoot(), "supabase/migrations");
-  // App migrations (e.g. the product schema) may live here; the auth schema
-  // must not, unless sign-in was turned on by copying it up deliberately.
-  const globbed = pendingMigrations(readdirSync(migrationsDir), []).map((m) => m.name);
-  if (authSchemaCopy(projectRoot()) === null) assert.ok(!globbed.includes(AUTH_MIGRATION));
-  assert.ok(readdirSync(join(migrationsDir, "auth")).includes("0001_auth.sql"));
-});
-
-test("this workspace's auth schema copy is byte-identical to its source", () => {
-  // An edited copy diverges silently: basename keying skips it on a database
-  // that already ran the original, and applies it on a fresh PGLite preview.
-  const pair = authSchemaCopy(projectRoot());
-  if (pair === null) return; // sign-in off — nothing has been copied up
-  assert.equal(
-    pair.copy,
-    pair.source,
-    "supabase/migrations/0001_auth.sql has been edited — it must stay a verbatim copy of supabase/migrations/auth/0001_auth.sql",
-  );
-});
-
-test("the copy check reads both files and catches an edit", () => {
-  const root = mkdtempSync(join(tmpdir(), "auth-schema-"));
-  mkdirSync(join(root, "supabase/migrations/auth"), { recursive: true });
-  writeFileSync(join(root, "supabase/migrations/auth", AUTH_MIGRATION), "create table t ();\n");
-  assert.equal(authSchemaCopy(root), null);
-
-  writeFileSync(join(root, "supabase/migrations", AUTH_MIGRATION), "create table t ();\n");
-  const same = authSchemaCopy(root);
-  assert.equal(same.copy, same.source);
-
-  writeFileSync(join(root, "supabase/migrations", AUTH_MIGRATION), "create table t (x int);\n");
-  const drifted = authSchemaCopy(root);
-  assert.notEqual(drifted.copy, drifted.source);
+test("non-.sql entries are dropped (readdir also yields subdirectories)", () => {
+  assert.equal(isMigrationFile("archive"), false);
+  assert.deepEqual(pendingMigrations(["archive", "README.md"], []), []);
 });
