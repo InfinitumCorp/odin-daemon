@@ -1,4 +1,5 @@
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 import { dist, loiter } from "./contract.ts";
 
 /** Confined-space scout. Hard cutoff past half its short sensor. Unarmed. */
@@ -26,7 +27,7 @@ export const orbis: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.95 * (0.6 + 0.4 * asset.link) * (1 - 0.2 * (distance / span));
     const sigma = 3 + 12 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(world, asset) {
     const task = asset.task;
