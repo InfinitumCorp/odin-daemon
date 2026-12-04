@@ -38,6 +38,9 @@ Branch `feat/odin-daemon-mil-backend-12h`. Tabletop simulation only. A person ap
 - `npm audit` reports 0 vulnerabilities, including dev-only tooling. `npm audit fix` (no `--force`) moved `cross-spawn` past a Windows batch-file command injection advisory and `minimatch` past a denial-of-service advisory. No breaking upgrade.
 
 ### API
+- Every JSON response carries `apiVersion: 1` and the `x-odin-api-version` header.
+- `GET /api/odin/metrics` (commander only): per-isolate request counts by class and status. Counts are not deployment-wide.
+- Structured `odin-daemon` log lines for refusals, rate limits, refused saves and failures, with no subject, token or address.
 - `GET /api/odin/audit` takes `before` and `limit`, returns `nextBefore`, `truncated`, `chainVerified`.
 - `POST /api/odin/step` and `POST /api/odin/reset` as documented in README.md.
 

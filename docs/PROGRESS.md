@@ -98,6 +98,10 @@ Release notes are in `RELEASE-NOTES.md`.
 - Clean checkout: a fresh `git clone` of the branch at commit 380ba0a ran `npm ci`, typecheck, lint, test (90 script and 192 product tests at that commit) and build, all passing.
 - CI on PR #9 is green on 1a299cd (`ci.yml`: typecheck, lint, test, build). The lockfile was regenerated with npm 10 because CI runs npm 10 and reported the npm 11 lock as out of sync. Regenerate with `npx -y npm@10 install --package-lock-only` after any dependency change.
 
+- **Operational telemetry (4 Dec 2026).** `telemetry.ts` adds an `apiVersion` (1) to every JSON body and an `x-odin-api-version` header, one structured JSON log line per refusal, rate limit, refused save or failure (fixed fields only: no subject, token, address or body), and per-isolate request counters. `GET /api/odin/metrics` returns them to a commander only. Tests: `http.test.ts` and `telemetry.test.ts`.
+
+**Re-verified on this branch later on 3 Dec 2026 (same commit d51bfd4 plus no code changes):** `npm run typecheck`, `npm run lint`, `npm test` (142 of 142 product tests pass in the final run; the script tests run before them in the same chain and pass), `npm run build` (Worker and static assets generated), and `npm audit` (0 vulnerabilities). The working tree is clean.
+
 **Still to verify:**
 - Applying `20261203000000_odin_audit.sql` to a database (PGLite test passes; the live project is untouched).
 

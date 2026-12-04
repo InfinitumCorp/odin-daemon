@@ -15,6 +15,7 @@ import { parseResetInput, parseStepInput } from "./rpc-input.ts";
 import { AUDIT_MEMORY_LIMIT } from "./audit.ts";
 import type { Role } from "./types.ts";
 import { checkRate, isolateLimits, type RequestClass, type RouteLimits } from "./rate-limit.ts";
+import { API_VERSION, logEvent, metricsSnapshot, recordRequest } from "./telemetry.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const UNKNOWN_EXERCISE = UNKNOWN_EXERCISE_MESSAGE;
@@ -28,6 +29,7 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}): 
     status,
     headers: {
       "cache-control": "no-store",
+      "x-odin-api-version": String(API_VERSION),
       vary: "Authorization",
       "x-content-type-options": "nosniff",
       // JSON is never a page: refuse framing, keep the URL out of Referer, and
@@ -136,6 +138,18 @@ export async function handleDaemonRequest(
   auth: AuthOptions = {},
   limits: RouteLimits = isolateLimits,
 ): Promise<Response> {
+  const response = await routeDaemonRequest(request, splat, auth, limits);
+  const path = splat.replace(/^\/+|\/+$/g, "");
+  recordRequest(requestClass(request.method, path), response.status);
+  return response;
+}
+
+async function routeDaemonRequest(
+  request: Request,
+  splat: string,
+  auth: AuthOptions,
+  limits: RouteLimits,
+): Promise<Response> {
   const path = splat.replace(/^\/+|\/+$/g, "");
   const url = new URL(request.url);
   let geo: GeoNote | null = null;
@@ -147,7 +161,12 @@ export async function handleDaemonRequest(
   let role: Role = "observer";
   let signedIn = false;
   const send = (body: object, status = 200) =>
-    json(geo ? { role, signedIn, ...body, geo } : { role, signedIn, ...body }, status);
+    json(
+      geo
+        ? { apiVersion: API_VERSION, role, signedIn, ...body, geo }
+        : { apiVersion: API_VERSION, role, signedIn, ...body },
+      status,
+    );
   try {
     const identity = await identityFromRequest(request, auth);
     role = identity.role;
@@ -157,6 +176,7 @@ export async function handleDaemonRequest(
     // Refused before any body is read or any state is touched, so a flood costs little.
     const rate = checkRate(limits, requestClass(request.method, path), request, identity.subject);
     if (!rate.allowed) {
+      logEvent("rate_limited", { requestClass: requestClass(request.method, path), status: 429, role });
       return json(
         { ok: false, role, signedIn, error: "Too many requests. Wait and try again." },
         429,
@@ -166,6 +186,13 @@ export async function handleDaemonRequest(
 
     if (request.method === "GET" && (path === "health" || path === "")) {
       return send({ ...(await health()) });
+    }
+    if (request.method === "GET" && path === "metrics") {
+      if (actor.role !== "commander") {
+        logEvent("request_refused", { requestClass: "read", status: 403, role });
+        return send({ ok: false, error: "Commander clearance is required to read metrics." }, 403);
+      }
+      return send({ ok: true, metrics: metricsSnapshot() });
     }
     if (request.method === "GET" && path === "picture") {
       const exercise = requestedExercise(url.searchParams.get("exercise"), "hearth");
@@ -227,13 +254,16 @@ export async function handleDaemonRequest(
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message.startsWith("Commander clearance")) {
+      logEvent("request_refused", { status: 403, role });
       return send({ ok: false, error: message }, 403);
     }
     // A refused save is the one failure the caller can act on: retry later. The
     // message says the picture did not change, so the client need not guess.
     if (message === NOT_SAVED_MESSAGE || message === NOT_READ_MESSAGE) {
+      logEvent("save_refused", { status: 503, role });
       return send({ ok: false, error: message }, 503);
     }
+    logEvent("request_failed", { status: 500, role });
     console.error("[odin] request failed", error);
     return send({ ok: false, error: "The exercise backend failed." }, 500);
   }

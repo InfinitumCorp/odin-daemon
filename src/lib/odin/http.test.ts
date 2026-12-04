@@ -7,6 +7,7 @@ import { handleDaemonRequest } from "./http.server.ts";
 import { createRouteLimits, resetIsolateLimits } from "./rate-limit.ts";
 import { MAX_COMMANDS_PER_REQUEST } from "./commands.ts";
 import { picture, resetExercise } from "./service.server.ts";
+import { resetMetrics, setEventSink } from "./telemetry.ts";
 
 const ISSUER = "https://id.cumuluscloud.app";
 const AUDIENCE = "odin-daemon";
@@ -583,4 +584,64 @@ test("reads and writes are limited separately, so a picture poll does not use up
     )).status,
     200,
   );
+});
+
+test("every response carries the API version in its header and its body", async () => {
+  const response = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/picture?exercise=hearth"),
+    "picture",
+    auth,
+  );
+  assert.equal(response.headers.get("x-odin-api-version"), "1");
+  const body = (await response.json()) as { apiVersion: number };
+  assert.equal(body.apiVersion, 1);
+});
+
+test("metrics are commander-only and report what this isolate served", async () => {
+  resetMetrics();
+  const denied = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/metrics"),
+    "metrics",
+    auth,
+  );
+  assert.equal(denied.status, 403);
+  const ok = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/metrics", {
+      headers: { authorization: `Bearer ${await tokenFor("cid_cmd_http")}` },
+    }),
+    "metrics",
+    auth,
+  );
+  assert.equal(ok.status, 200);
+  const body = (await ok.json()) as { metrics: { requests: number; byStatus: Record<string, number> } };
+  // The refused call is counted; this call is recorded only after it is answered,
+  // so the snapshot does not include itself. The counters hold no identity.
+  assert.equal(body.metrics.requests, 1);
+  assert.equal(body.metrics.byStatus["403"], 1);
+  assert.equal(JSON.stringify(body).includes("cid_cmd_http"), false);
+});
+
+test("a rate-limited caller is logged as an event with no subject, token or address", async () => {
+  const lines: string[] = [];
+  setEventSink((line) => lines.push(line));
+  try {
+    const tight = createRouteLimits({
+      read: { limit: 1, windowMs: 60_000 },
+      audit: { limit: 1, windowMs: 60_000 },
+      write: { limit: 1, windowMs: 60_000 },
+    });
+    const req = () =>
+      new Request("https://odin.test/api/odin/picture?exercise=hearth", {
+        headers: { authorization: `Bearer ${""}`, "cf-connecting-ip": "203.0.113.9" },
+      });
+    await handleDaemonRequest(req(), "picture", auth, tight);
+    const second = await handleDaemonRequest(req(), "picture", auth, tight);
+    assert.equal(second.status, 429);
+    const event = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((e) => e.event === "rate_limited");
+    assert.ok(event, "a rate_limited event is logged");
+    assert.equal(event.status, 429);
+    assert.equal(lines.join("").includes("203.0.113.9"), false);
+  } finally {
+    setEventSink(null);
+  }
 });

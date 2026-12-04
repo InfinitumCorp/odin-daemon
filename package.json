@@ -21,7 +21,7 @@
     "typecheck": "tsc --noEmit",
     "geo:fetch": "node scripts/fetch-geo-dat.mjs",
     "geo:routing": "node scripts/geo-routing.mjs",
-    "test": "node --test scripts/browser-smoke-verdict.test.mjs scripts/fetch-geo-dat.test.mjs scripts/geo-routing.test.mjs scripts/migration-plan.test.mjs scripts/preview.test.mjs && node --experimental-strip-types --test src/lib/preview-path-prefix.test.ts src/lib/odin/engine.test.ts src/lib/odin/commands.test.ts src/lib/odin/models/contract.test.ts src/lib/odin/audit.test.ts src/lib/odin/audit.migration.test.ts src/lib/odin/service.test.ts src/lib/odin/service.read.test.ts src/lib/odin/exercise.test.ts src/lib/odin/replay.test.ts src/lib/odin/identity.test.ts src/lib/odin/http.test.ts src/lib/odin/rate-limit.test.ts src/lib/odin/cumulus-session.test.ts src/lib/geo/dat.test.ts src/lib/geo/settings.test.ts src/lib/geo/hook.test.ts",
+    "test": "node --test scripts/browser-smoke-verdict.test.mjs scripts/fetch-geo-dat.test.mjs scripts/geo-routing.test.mjs scripts/migration-plan.test.mjs scripts/preview.test.mjs && node --experimental-strip-types --test src/lib/preview-path-prefix.test.ts src/lib/odin/engine.test.ts src/lib/odin/commands.test.ts src/lib/odin/models/contract.test.ts src/lib/odin/audit.test.ts src/lib/odin/audit.migration.test.ts src/lib/odin/service.test.ts src/lib/odin/service.read.test.ts src/lib/odin/exercise.test.ts src/lib/odin/replay.test.ts src/lib/odin/identity.test.ts src/lib/odin/http.test.ts src/lib/odin/rate-limit.test.ts src/lib/odin/telemetry.test.ts src/lib/odin/cumulus-session.test.ts src/lib/geo/dat.test.ts src/lib/geo/settings.test.ts src/lib/geo/hook.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
