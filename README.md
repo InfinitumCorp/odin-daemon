@@ -14,6 +14,7 @@ The server owns the picture. The client sends a role and commands, never a world
 | Method | Path                                              |                                           |
 | ------ | ------------------------------------------------- | ----------------------------------------- |
 | GET    | `/api/odin/health`                                |                                           |
+| GET    | `/api/odin/contract`                              | public: `apiVersion`, routes, limits, exercises (no identity, no secret) |
 | GET    | `/api/odin/picture?exercise=hearth&role=observer` |                                           |
 | POST   | `/api/odin/step`                                  | `{ exercise, role, steps, commands }`     |
 | POST   | `/api/odin/reset`                                 | `{ scenario, seed }` commander only       |

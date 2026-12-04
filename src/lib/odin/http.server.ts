@@ -16,8 +16,9 @@ import { AUDIT_MEMORY_LIMIT } from "./audit.ts";
 import type { Role } from "./types.ts";
 import { checkRate, isolateLimits, type RequestClass, type RouteLimits } from "./rate-limit.ts";
 import { API_VERSION, logEvent, metricsSnapshot, recordRequest } from "./telemetry.ts";
+import { apiContract, MAX_BODY_BYTES_CONTRACT } from "./api-contract.ts";
 
-const MAX_BODY_BYTES = 16 * 1024;
+const MAX_BODY_BYTES = MAX_BODY_BYTES_CONTRACT;
 const UNKNOWN_EXERCISE = UNKNOWN_EXERCISE_MESSAGE;
 
 /**
@@ -186,6 +187,9 @@ async function routeDaemonRequest(
 
     if (request.method === "GET" && (path === "health" || path === "")) {
       return send({ ...(await health()) });
+    }
+    if (request.method === "GET" && path === "contract") {
+      return send({ ok: true, contract: apiContract() });
     }
     if (request.method === "GET" && path === "metrics") {
       if (actor.role !== "commander") {

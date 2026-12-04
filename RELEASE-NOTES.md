@@ -34,6 +34,9 @@ Branch `feat/odin-daemon-mil-backend-12h`. Tabletop simulation only. A person ap
 - Reset seeds must be whole numbers from 0 to 2^32-1.
 - Auto deploy no longer runs on a schedule; it is started by hand.
 
+### Contract (4 Dec 2026)
+- `GET /api/odin/contract` is public and read-only. It returns the API version, the routes with their access level, the body, command, audit-window and rate limits, and the exercises. Values come from the same constants the server enforces (`api-contract.ts`), and the body holds no identity, token or secret. Tests: `api-contract.test.ts`, `http.test.ts`.
+
 ### Dependencies
 - `npm audit` reports 0 vulnerabilities, including dev-only tooling. `npm audit fix` (no `--force`) moved `cross-spawn` past a Windows batch-file command injection advisory and `minimatch` past a denial-of-service advisory. No breaking upgrade.
 

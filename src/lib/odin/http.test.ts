@@ -597,6 +597,24 @@ test("every response carries the API version in its header and its body", async 
   assert.equal(body.apiVersion, 1);
 });
 
+test("the contract is public, versioned and carries no caller identity", async () => {
+  const response = await handleDaemonRequest(
+    new Request("https://odin.test/api/odin/contract", {
+      headers: { authorization: `Bearer ${await tokenFor("cid_cmd_http")}` },
+    }),
+    "contract",
+    auth,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-odin-api-version"), "1");
+  const text = await response.text();
+  const body = JSON.parse(text) as { ok: boolean; contract: { apiVersion: number; routes: unknown[] } };
+  assert.equal(body.ok, true);
+  assert.equal(body.contract.apiVersion, 1);
+  assert.ok(body.contract.routes.length >= 7);
+  assert.equal(text.includes("cid_cmd_http"), false);
+});
+
 test("metrics are commander-only and report what this isolate served", async () => {
   resetMetrics();
   const denied = await handleDaemonRequest(

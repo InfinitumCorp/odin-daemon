@@ -64,6 +64,8 @@ Standing constraints kept: tabletop simulation, a person approves every engageme
 - **Reset seeds are bounded (3 Dec 2026, input validation).** A seed must be a whole number from 0 to 2^32-1. Larger or negative values were aliased by the uint32 generator; they are now refused with 400.
 - **Auto deploy is manual only (3 Dec 2026).** The 30-minute cron is removed from `auto-deploy.yml`. Deploys start only from the Actions tab.
 
+- **Public API contract (4 Dec 2026).** `GET /api/odin/contract` returns the API version, routes with access levels, limits and exercises, built from the constants the server enforces (`api-contract.ts`). Clients can check compatibility before they call a route. No identity or secret is in it. Tests: `api-contract.test.ts` (3 cases) and `http.test.ts`.
+
 ## Open, needs a person
 
 - **Cumulus ID issuer and key set checked live (3 Dec 2026).** The realm is `https://id.cumuluscloud.app/realms/cumulus` and its keys sit at `/protocol/openid-connect/certs` (one ES256 key). The defaults now point there; the old bare host would have refused every real token. Still open: `ODIN_AUDIENCE` must match the audience the realm puts in odin-daemon's tokens, which needs a Cumulus ID client setting from a person.
