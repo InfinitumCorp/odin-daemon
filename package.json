@@ -21,7 +21,7 @@
     "check:auth": "node scripts/check-auth-invariant.mjs",
     "geo:fetch": "node scripts/fetch-geo-dat.mjs",
     "geo:routing": "node scripts/geo-routing.mjs",
-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/odin/engine.test.ts src/lib/odin/service.test.ts src/lib/geo/dat.test.ts src/lib/geo/settings.test.ts src/lib/geo/hook.test.ts",
+    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/odin/at-rest.test.ts src/lib/odin/engine.test.ts src/lib/odin/service.test.ts src/lib/geo/dat.test.ts src/lib/geo/settings.test.ts src/lib/geo/hook.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
@@ -85,7 +85,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",
-    "@types/node": "^22.16.5",
+    "@types/node": "^24.19.4",
     "@types/pg": "^8.11.10",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

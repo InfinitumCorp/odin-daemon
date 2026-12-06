@@ -1,3 +1,9 @@
+import {
+  isInf5Envelope,
+  masterKey,
+  openWorld,
+  sealWorld,
+} from "./at-rest.server.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps } from "./step.ts";
 import type { Command, ScenarioId, World } from "./types.ts";
@@ -65,7 +71,20 @@ async function readDb(id: string): Promise<World | null> {
     );
     const raw = rows[0]?.world;
     if (!raw) return null;
-    const world = JSON.parse(raw) as World;
+    // inf512-v1 at rest. Legacy rows hold plaintext JSON and migrate here
+    // (and on the next write) when a master key is configured.
+    let worldJson: string | null = raw;
+    if (isInf5Envelope(raw)) {
+      // Encrypted row without a configured key cannot be opened at all.
+      worldJson = masterKey() ? await openWorld(id, raw) : null;
+    }
+    if (worldJson === null) {
+      console.error(
+        "[daemon] stored picture is an inf512 envelope but no master key is configured",
+      );
+      return null;
+    }
+    const world = JSON.parse(worldJson) as World;
     if (!world || !Array.isArray(world.assets) || typeof world.tick !== "number") return null;
     return world;
   } catch (err) {
@@ -81,10 +100,14 @@ async function writeDb(id: string, world: World): Promise<void> {
   try {
     const { getSql } = await import("../db.ts");
     const sql = await getSql();
+    // inf512-v1 at rest: seal when a master key is configured, otherwise keep
+    // the historical plaintext JSON (one warning logged by masterKey()).
+    let stored = JSON.stringify(world);
+    if (masterKey()) stored = await sealWorld(id, stored);
     await sql.query(
       `insert into odin_daemon.daemon_exercise (id, world, updated_at) values ($1, $2, now())
        on conflict (id) do update set world = excluded.world, updated_at = now()`,
-      [id, JSON.stringify(world)],
+      [id, stored],
     );
   } catch (err) {
     console.error("[daemon] write failed", err);
