@@ -1,0 +1,30 @@
+# Build, type check, lint and test every push and pull request.
+#
+# Auto deploy waits for the check runs on a commit, so this job is what keeps
+# untested code from reaching Cloudflare. Hosted runners are free because the
+# repository is public. Set the repository variable CI_RUNNER to route Linux
+# jobs to a self-hosted runner if the repository is ever made private.
+name: CI
+on:
+  push:
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: build, typecheck, lint, test
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

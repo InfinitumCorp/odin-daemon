@@ -1,4 +1,5 @@
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 
 /** Worn spectrum post. Coarse detection and a link floor for friendlies nearby. No jammer. */
 export const eon: Airframe = {
@@ -24,7 +25,7 @@ export const eon: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.66 * (0.5 + 0.5 * asset.link) * (1 - 0.25 * (distance / span));
     const sigma = 30 + 90 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(_world, asset) {
     return asset.pos;

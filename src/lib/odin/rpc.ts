@@ -1,43 +1,71 @@
-import { createServerFn } from "@tanstack/react-start";
-import type { Command, Roe, Role, ScenarioId, Trace, World } from "./types.ts";
+import { createMiddleware, createServerFn } from "@tanstack/react-start";
+import { currentToken } from "./cumulus-session.ts";
+import {
+  DEFAULT_SEED,
+  parseResetInput,
+  parseStepInput,
+  type ResetInput,
+  type StepInput,
+} from "./rpc-input.ts";
+import { checkRate, isolateLimits, type RequestClass } from "./rate-limit.ts";
+import type { Role, ScenarioId, Trace, World } from "./types.ts";
 
-function asRole(value: unknown): Role {
-  if (value === "observer" || value === "analyst" || value === "commander") return value;
-  return "commander";
+/** The `role` field is accepted for old callers and ignored. Identity decides the role. */
+interface ClientRole {
+  role?: Role;
 }
 
-function asCommands(value: unknown): Command[] {
-  if (!Array.isArray(value)) return [];
-  const out: Command[] = [];
-  for (const item of value.slice(0, 8)) {
-    if (!item || typeof item !== "object") continue;
-    const command = item as Command;
-    if (command.type === "approve" || command.type === "deny") {
-      if (typeof command.engagementId === "string") out.push(command);
-    } else if (command.type === "launch" && typeof command.assetId === "string") {
-      out.push(command);
-    } else if (command.type === "adopt" && typeof command.coaId === "string") {
-      out.push(command);
-    } else if (command.type === "roe" && (command.roe === "HOLD" || command.roe === "TIGHT")) {
-      out.push({ type: "roe", roe: command.roe satisfies Roe });
-    }
+/**
+ * Resolve the caller from the live request. Anonymous callers are observers.
+ * The call counts against its request class, so the console functions have the
+ * same limits as the HTTP route.
+ */
+async function actorFromRequest(
+  cls: RequestClass,
+): Promise<{ role: Role; subject: string | null }> {
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const { identityFromRequest } = await import("./identity.server.ts");
+  const request = getRequest();
+  const identity = await identityFromRequest(request);
+  const rate = checkRate(isolateLimits, cls, request, identity.subject);
+  if (!rate.allowed) {
+    throw new Error(`Too many requests. Wait ${rate.retryAfterSeconds} seconds and try again.`);
   }
-  return out;
+  return { role: identity.role, subject: identity.subject };
+}
+
+/**
+ * Sends the signed-in tab's Cumulus ID token as `Authorization: Bearer` on every
+ * console call. Only the browser has the token; the server verifies it and
+ * decides the role. With no token the call goes out anonymous (observer).
+ */
+const attachCumulusToken = createMiddleware({ type: "function" }).client(async ({ next }) => {
+  const token =
+    typeof window === "undefined"
+      ? null
+      : currentToken(window.sessionStorage, Math.floor(Date.now() / 1000));
+  return next(token ? { headers: { authorization: `Bearer ${token}` } } : {});
+});
+
+/** Refuse a bad input before the handler runs: an error here changes nothing. */
+function checked<T>(parsed: { ok: true; value: T } | { ok: false; error: string }): T {
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.value;
 }
 
 export const bootstrapSim = createServerFn({ method: "POST" })
-  .validator((data: { scenario?: ScenarioId; seed?: number; role?: Role }) => {
-    const scenario: ScenarioId =
-      data?.scenario === "harbor" || data?.scenario === "gallery" ? data.scenario : "hearth";
-    const seed = Number.isFinite(data?.seed) ? Math.floor(data!.seed as number) : 1107;
-    return { scenario, seed, role: asRole(data?.role) };
-  })
+  .middleware([attachCumulusToken])
+  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole): ResetInput =>
+    checked(parseResetInput(data)),
+  )
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { picture, resetExercise } = await import("./service.server.ts");
+    // A bootstrap with a non-default seed may reset the exercise, so it counts as a write.
+    const actor = await actorFromRequest(data.seed !== DEFAULT_SEED ? "write" : "read");
     const world =
-      data.role === "commander" && data.seed !== 1107
-        ? await resetExercise(data.scenario, data.seed, data.role)
+      actor.role === "commander" && data.seed !== DEFAULT_SEED
+        ? await resetExercise(data.scenario, data.seed, actor)
         : await picture(data.scenario);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {
@@ -52,16 +80,15 @@ export const bootstrapSim = createServerFn({ method: "POST" })
   });
 
 export const resetSim = createServerFn({ method: "POST" })
-  .validator((data: { scenario?: ScenarioId; seed?: number; role?: Role }) => {
-    const scenario: ScenarioId =
-      data?.scenario === "harbor" || data?.scenario === "gallery" ? data.scenario : "hearth";
-    const seed = Number.isFinite(data?.seed) ? Math.floor(data!.seed as number) : 1107;
-    return { scenario, seed, role: asRole(data?.role) };
-  })
+  .middleware([attachCumulusToken])
+  .validator((data: { scenario?: ScenarioId; seed?: number } & ClientRole): ResetInput =>
+    checked(parseResetInput(data)),
+  )
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { resetExercise } = await import("./service.server.ts");
-    const world = await resetExercise(data.scenario, data.seed, data.role);
+    const actor = await actorFromRequest("write");
+    const world = await resetExercise(data.scenario, data.seed, actor);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {
       world,
@@ -75,16 +102,15 @@ export const resetSim = createServerFn({ method: "POST" })
   });
 
 export const stepSim = createServerFn({ method: "POST" })
-  .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown; role?: Role }) => {
-    const exercise: ScenarioId =
-      data?.exercise === "harbor" || data?.exercise === "gallery" ? data.exercise : "hearth";
-    const steps = Math.max(1, Math.min(12, Math.floor(data?.steps ?? 1)));
-    return { exercise, steps, commands: asCommands(data?.commands), role: asRole(data?.role) };
-  })
+  .middleware([attachCumulusToken])
+  .validator((data: { exercise?: ScenarioId; steps?: number; commands?: unknown } & ClientRole): StepInput =>
+    checked(parseStepInput(data)),
+  )
   .handler(async ({ data }): Promise<{ world: World; trace: Trace }> => {
     const started = performance.now();
     const { stepExercise } = await import("./service.server.ts");
-    const world = await stepExercise(data.exercise, data.role, data.steps, data.commands);
+    const actor = await actorFromRequest("write");
+    const world = await stepExercise(data.exercise, actor, data.steps, data.commands);
     const { withGeoTrace } = await import("../geo/hook.server.ts");
     return {
       world,
@@ -95,4 +121,12 @@ export const stepSim = createServerFn({ method: "POST" })
         bytesOut: JSON.stringify(world).length,
       }),
     };
+  });
+
+/** Who the server thinks the caller is. The console shows this, never a role it chose itself. */
+export const whoamiSim = createServerFn({ method: "GET" })
+  .middleware([attachCumulusToken])
+  .handler(async (): Promise<{ role: Role; signedIn: boolean }> => {
+    const actor = await actorFromRequest("read");
+    return { role: actor.role, signedIn: actor.subject !== null };
   });
