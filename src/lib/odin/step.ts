@@ -48,6 +48,7 @@ function applyCommands(w: World, commands: Command[]): void {
       const engagement = w.engagements.find((e) => e.id === command.engagementId && e.state === "pending");
       if (!engagement) continue;
       engagement.state = "approved";
+      engagement.approvedTick = w.tick;
       const shooter = w.assets.find((a) => a.id === engagement.shooterId);
       if (shooter) {
         const track = w.tracks.find((t) => t.id === engagement.trackId);

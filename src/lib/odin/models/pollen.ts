@@ -1,4 +1,5 @@
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 import { loiter } from "./contract.ts";
 
 /** Small ISR. Launched from FLOWER, searches a cell, docks when the pack is spent. */
@@ -25,7 +26,7 @@ export const pollen: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.72 * (0.35 + 0.65 * asset.link) * (1 - 0.5 * (distance / span));
     const sigma = 10 + 48 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(world, asset) {
     const task = asset.task;

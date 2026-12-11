@@ -1,6 +1,7 @@
 import { take } from "../rng.ts";
 import type { Asset, Contact, SimEvent, Track, Vec2, World } from "../types.ts";
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 import { dist, loiter } from "./contract.ts";
 
 /** Counter-UAS. The only model that drafts and resolves a shot, and only after approval. */
@@ -27,7 +28,7 @@ export const azrail: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.8 * (0.4 + 0.6 * asset.link) * (1 - 0.45 * (distance / span));
     const sigma = 8 + 40 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(world, asset) {
     const task = asset.task;
@@ -132,10 +133,27 @@ export function draftAzrail(
   }
 }
 
+/** Ticks an approval stays live. Past this, the approval lapses and must be given again. */
+export const APPROVAL_TTL_TICKS = 90;
+
 export function resolveAzrail(
   w: World,
   note: (level: SimEvent["level"], text: string) => void,
 ): void {
+  // An approval that has waited too long lapses, even under HOLD, so the
+  // track can be drafted again and a person must approve it again.
+  for (const engagement of w.engagements) {
+    if (engagement.state !== "approved") continue;
+    const since = engagement.approvedTick ?? w.tick;
+    if (w.tick - since >= APPROVAL_TTL_TICKS) {
+      engagement.state = "aborted";
+      const shooter = w.assets.find((a) => a.id === engagement.shooterId);
+      if (shooter?.task?.kind === "intercept" && shooter.task.targetId === engagement.trackId) {
+        shooter.task = { kind: "loiter", waypoint: { ...shooter.pos } };
+      }
+      note("warn", `${engagement.id} approval lapsed after ${APPROVAL_TTL_TICKS}s unresolved. Re-approval needed.`);
+    }
+  }
   if (w.roe === "HOLD") return;
   for (const engagement of w.engagements) {
     if (engagement.state !== "approved") continue;

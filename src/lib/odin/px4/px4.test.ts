@@ -288,9 +288,9 @@ test("deny and adopt do not clear a shot for PX4", () => {
 
 describe("link process", { concurrency: 1 }, () => {
   test("an observer still cannot approve, and PX4 is not given an intercept", async () => {
-    await resetExercise("gallery", 11, "commander");
+    await resetExercise("gallery", 11, { role: "commander", subject: "test-commander" });
     await assert.rejects(
-      () => stepExercise("gallery", "observer", 1, [{ type: "approve", engagementId: "E-NO" }]),
+      () => stepExercise("gallery", { role: "observer", subject: null }, 1, [{ type: "approve", engagementId: "E-NO" }]),
       /Commander clearance/,
     );
     const world = await picture("gallery");
