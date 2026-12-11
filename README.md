@@ -20,6 +20,17 @@ The server owns the picture. The client sends a role and commands, never a world
 
 Observer and analyst can watch the clock. Approve, deny, ROE, launch, and adopt require commander.
 
+## PX4 / MAVLink
+
+PX4-Autopilot is an external dependency (BSD-3-Clause, not vendored). After each step the server can repeat the tabletop's flight tasks to a PX4 SITL over MAVLink 2. An intercept is sent toward a track only when that engagement is already approved and ROE is not HOLD. Inbound MAVLink cannot approve, deny, or resolve a shot. Details, the SITL ports, and the license note are in [docs/px4.md](docs/px4.md).
+
+| Name             | Required | What it is                                                                                      |
+| ---------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `PX4_SITL_ADDR`  | no       | Where to send guidance, `host:port`. Unset disables the bridge.                                 |
+| `PX4_SITL_BIND`  | no       | Local UDP bind. Defaults to `0.0.0.0:14540`.                                                    |
+| `PX4_SITL_SYSID` | no       | Which planned vehicle to send. Defaults to `1` (AZRAIL-1 in the stock scenarios).               |
+| `PX4_SITL_ARM`   | no       | `1` sends an arm command for airborne guidance. Off by default. Does not approve an engagement. |
+
 ## Hosting: Cloudflare Workers
 
 The app is TanStack Start built by Nitro's `cloudflare_module` preset. `npm run build` writes the Worker to `.output/server` and static assets to `.output/public`, and generates `.output/server/wrangler.json` from the root `wrangler.jsonc`.
@@ -50,6 +61,10 @@ Set these with `npx wrangler secret put <NAME>` (or in the Cloudflare dashboard)
 | `VITE_AUTH_ENABLED`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` | only if sign-in is turned on | Better Auth. Off by default.                                                                                                                                                                      |
 | `INFINITUM_GEO_ENABLED`                                      | no                           | Geo routing. Unset follows the saved toggle, which defaults to off. `1`, `true`, `on`, or `yes` forces it on. Any other value forces it off.                                                      |
 | `INFINITUM_GEO_DIR`                                          | no                           | Where `geoip.dat`, `geosite.dat`, and `settings.json` live. Defaults to `data/geo/`.                                                                                                              |
+| `PX4_SITL_ADDR`                                              | no                           | PX4 SITL UDP target, `host:port`. Unset leaves the MAVLink bridge off. See [docs/px4.md](docs/px4.md).                                                                                            |
+| `PX4_SITL_BIND`                                              | no                           | Local UDP bind for SITL telemetry. Defaults to `0.0.0.0:14540`.                                                                                                                                   |
+| `PX4_SITL_SYSID`                                             | no                           | Vehicle system id to command. Defaults to `1`.                                                                                                                                                    |
+| `PX4_SITL_ARM`                                               | no                           | `1`, `true`, `on`, or `yes` sends arm for airborne guidance. Off by default. Not an engagement approval.                                                                                          |
 
 ## Geo datasets
 

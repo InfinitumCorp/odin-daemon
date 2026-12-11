@@ -1,3 +1,4 @@
+import { mirrorToPx4, px4Health } from "./px4/link.server.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps } from "./step.ts";
 import type { Command, ScenarioId, World } from "./types.ts";
@@ -116,7 +117,12 @@ export async function picture(id: string): Promise<World> {
   return enqueue(slot, async () => structuredClone(slot.world));
 }
 
-export async function stepExercise(id: string, role: Role, steps: number, commands: Command[]): Promise<World> {
+export async function stepExercise(
+  id: string,
+  role: Role,
+  steps: number,
+  commands: Command[],
+): Promise<World> {
   assertClearance(role, commands);
   const slot = await slotFor(id);
   const n = Math.max(1, Math.min(12, Math.floor(steps)));
@@ -124,18 +130,25 @@ export async function stepExercise(id: string, role: Role, steps: number, comman
     const next = runSteps(slot.world, n, commands);
     slot.world = next;
     if (commands.length > 0 || next.tick % 5 === 0) await writeDb(id, next);
+    await mirrorToPx4(next);
     return structuredClone(next);
   });
 }
 
-export async function resetExercise(scenario: ScenarioId, seed: number, role: Role): Promise<World> {
-  if (role !== "commander") throw new Error("Commander clearance required. The picture was not changed.");
+export async function resetExercise(
+  scenario: ScenarioId,
+  seed: number,
+  role: Role,
+): Promise<World> {
+  if (role !== "commander")
+    throw new Error("Commander clearance required. The picture was not changed.");
   const world = makeScenario(scenario, seed);
   const slot = slots().get(scenario) ?? { world, chain: Promise.resolve() };
   slots().set(scenario, slot);
   return enqueue(slot, async () => {
     slot.world = world;
     await writeDb(scenario, world);
+    await mirrorToPx4(world);
     return structuredClone(world);
   });
 }
@@ -146,6 +159,7 @@ export async function health(): Promise<{
   exercise: "DAEMON";
   note: string;
   exercises: string[];
+  px4: ReturnType<typeof px4Health>;
 }> {
   return {
     ok: true,
@@ -153,5 +167,6 @@ export async function health(): Promise<{
     exercise: "DAEMON",
     note: "Simulated exercise. The server owns the picture. Not for operational use. A commander approves every engagement.",
     exercises: [...slots().keys()],
+    px4: px4Health(),
   };
 }

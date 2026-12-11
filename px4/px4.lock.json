@@ -1,0 +1,30 @@
+{
+  "name": "PX4-Autopilot",
+  "repository": "https://github.com/PX4/PX4-Autopilot",
+  "license": "BSD-3-Clause",
+  "tag": "v1.18.0",
+  "commit": "935addf1d6bec6e955b155494a52e7eb4b750eb3",
+  "vendored": false,
+  "note": "External dependency. The flight stack is not copied into this repo. The backend speaks a bounded MAVLink 2 subset so a local PX4 SITL can follow the tabletop. MAVSDK and pymavlink speak the same dialect; they are not linked here because this service is TypeScript.",
+  "mavlink": {
+    "dialect": "common",
+    "wire": "MAVLink 2",
+    "crcSource": "mavlink/c_library_v2 common.h MAVLINK_MESSAGE_CRCS",
+    "messages": {
+      "HEARTBEAT": 0,
+      "SET_MODE": 11,
+      "LOCAL_POSITION_NED": 32,
+      "GLOBAL_POSITION_INT": 33,
+      "COMMAND_LONG": 76,
+      "COMMAND_ACK": 77,
+      "SET_POSITION_TARGET_LOCAL_NED": 84
+    }
+  },
+  "sitl": {
+    "instance0": {
+      "px4Binds": 14580,
+      "px4SendsTo": 14540
+    },
+    "source": "ROMFS/px4fmu_common/init.d-posix/px4-rc.mavlink"
+  }
+}
