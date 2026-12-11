@@ -30,6 +30,17 @@ The role is never read from the body or the query string. Request bodies are cap
 
 Each gated command is written to a hash-chained audit trail before it reaches the engine. Refused attempts are recorded as well. An approval that waits more than 90 simulated seconds unresolved lapses, and a person must approve it again. ROE HOLD still blocks every resolution.
 
+## PX4 / MAVLink
+
+PX4-Autopilot is an external dependency (BSD-3-Clause, not vendored). After each step the server can repeat the tabletop's flight tasks to a PX4 SITL over MAVLink 2. An intercept is sent toward a track only when that engagement is already approved and ROE is not HOLD. Inbound MAVLink cannot approve, deny, or resolve a shot. Details, the SITL ports, and the license note are in [docs/px4.md](docs/px4.md).
+
+| Name             | Required | What it is                                                                                      |
+| ---------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `PX4_SITL_ADDR`  | no       | Where to send guidance, `host:port`. Unset disables the bridge.                                 |
+| `PX4_SITL_BIND`  | no       | Local UDP bind. Defaults to `0.0.0.0:14540`.                                                    |
+| `PX4_SITL_SYSID` | no       | Which planned vehicle to send. Defaults to `1` (AZRAIL-1 in the stock scenarios).               |
+| `PX4_SITL_ARM`   | no       | `1` sends an arm command for airborne guidance. Off by default. Does not approve an engagement. |
+
 ## Hosting: Cloudflare Workers
 
 The app is TanStack Start built by Nitro's `cloudflare_module` preset. `npm run build` writes the Worker to `.output/server` and static assets to `.output/public`, and generates `.output/server/wrangler.json` from the root `wrangler.jsonc`.
@@ -64,6 +75,10 @@ Set these with `npx wrangler secret put <NAME>` (or in the Cloudflare dashboard)
 | `CUMULUS_ID_JWKS_URL`                                        | no                           | Public key set for token checks. Defaults to `<issuer>/protocol/openid-connect/certs` (the realm's keys, checked live: one ES256 key).                                                             |
 | `ODIN_AUDIENCE`                                              | no                           | Expected `aud` claim. Defaults to `odin-daemon`.                                                                                                                                                  |
 | `VITE_CUMULUS_CLIENT_ID`, `VITE_CUMULUS_ISSUER` | for browser sign-in | Public Cumulus ID client for the console (no secret). Without the client id the console has no sign-in buttons and stays read-only. The issuer defaults to the live realm. |
+| `PX4_SITL_ADDR`                                              | no                           | PX4 SITL UDP target, `host:port`. Unset leaves the MAVLink bridge off. See [docs/px4.md](docs/px4.md).                                                                                            |
+| `PX4_SITL_BIND`                                              | no                           | Local UDP bind for SITL telemetry. Defaults to `0.0.0.0:14540`.                                                                                                                                   |
+| `PX4_SITL_SYSID`                                             | no                           | Vehicle system id to command. Defaults to `1`.                                                                                                                                                    |
+| `PX4_SITL_ARM`                                               | no                           | `1`, `true`, `on`, or `yes` sends arm for airborne guidance. Off by default. Not an engagement approval.                                                                                          |
 
 ## Geo datasets
 
