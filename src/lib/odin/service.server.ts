@@ -2,6 +2,12 @@ import { recordAudit } from "./audit.server.ts";
 import { isKnownExercise } from "./exercise.ts";
 import type { AuditEntry, AuditInput } from "./audit.ts";
 import { airframe } from "./models/index.ts";
+import {
+  isInf5Envelope,
+  masterKey,
+  openWorld,
+  sealWorld,
+} from "./at-rest.server.ts";
 import { makeScenario } from "./scenario.ts";
 import { runSteps } from "./step.ts";
 import type { Command, ScenarioId, World } from "./types.ts";
@@ -248,6 +254,15 @@ async function readDb(id: string): Promise<World | null> {
   try {
     if (rawReaderForTest) raw = await rawReaderForTest(id);
     else if (canPersist()) raw = await readRaw(id);
+    // inf512-v1 at rest: a sealed row is opened here; legacy rows hold plaintext
+    // JSON and migrate on the next write when a master key is configured.
+    if (raw !== null && isInf5Envelope(raw)) {
+      if (!masterKey()) {
+        console.error("[daemon] stored picture is an inf512 envelope but no master key is configured");
+        throw new Error("no master key for a sealed picture");
+      }
+      raw = await openWorld(id, raw);
+    }
   } catch (err) {
     console.error("[daemon] read failed", err);
     throw new Error(NOT_READ_MESSAGE);
@@ -274,10 +289,14 @@ async function writeDbStrict(id: string, world: World): Promise<void> {
   if (!canPersist()) return;
   const { getSql } = await import("../db.ts");
   const sql = await getSql();
+  // inf512-v1 at rest: seal when a master key is configured, otherwise keep
+  // the historical plaintext JSON (one warning logged by masterKey()).
+  let stored = JSON.stringify(world);
+  if (masterKey()) stored = await sealWorld(id, stored);
   await sql.query(
     `insert into odin_daemon.daemon_exercise (id, world, updated_at) values ($1, $2, now())
      on conflict (id) do update set world = excluded.world, updated_at = now()`,
-    [id, JSON.stringify(world)],
+    [id, stored],
   );
 }
 
