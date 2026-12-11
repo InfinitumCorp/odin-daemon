@@ -1,4 +1,5 @@
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 
 /** Pad. Fixed relay, launches POLLEN / CHERUBIM / ORBIS, recharges whatever is docked. */
 export const flower: Airframe = {
@@ -24,7 +25,7 @@ export const flower: Airframe = {
     const span = Math.max(asset.sensor, 1);
     const p = 0.45 * (1 - 0.5 * (distance / span));
     const sigma = 20 + 60 * (distance / span);
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(_world, asset) {
     return asset.pos;

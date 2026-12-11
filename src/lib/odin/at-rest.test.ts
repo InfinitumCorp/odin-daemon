@@ -203,8 +203,8 @@ test("no master key configured: storage stays plaintext (documented fallback)", 
   const { picture, resetExercise, stepExercise } = await import("./service.server.ts");
   // In-memory slots work without persistence; the fallback contract is that
   // nothing throws when the key is absent and the picture still round-trips.
-  const before = await resetExercise("hearth", 42, "commander");
-  const after = await stepExercise("hearth", "observer", 1, []);
+  const before = await resetExercise("hearth", 42, { role: "commander", subject: "test-commander" });
+  const after = await stepExercise("hearth", { role: "observer", subject: null }, 1, []);
   assert.equal(after.tick, before.tick + 1);
   assert.equal((await picture("hearth")).tick, after.tick);
 

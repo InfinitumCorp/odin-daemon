@@ -1,4 +1,5 @@
 import type { Airframe } from "./contract.ts";
+import { clamp01 } from "./contract.ts";
 import { dist, loiter } from "./contract.ts";
 
 /** Close-quarters overwatch. Shadows a nearby hostile track. Does not shoot. */
@@ -26,7 +27,7 @@ export const cherubim: Airframe = {
     const fall = near ? 0.12 : 0.62;
     const p = 0.9 * (0.5 + 0.5 * asset.link) * (1 - fall * (distance / Math.max(asset.sensor, 1)));
     const sigma = (near ? 4 : 16) + 28 * (distance / Math.max(asset.sensor, 1));
-    return { p, sigma };
+    return { p: clamp01(p), sigma };
   },
   aim(world, asset) {
     const task = asset.task;
